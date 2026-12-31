@@ -449,6 +449,8 @@ class TestRefusingADrawing(PaintTest):
     def test_a_drawing_that_cannot_be_painted_is_refused(self):
         for pattern, arguments in (
                 ("does not fit", dict(rows=["#" * 60])),
+                # Too many rows are refused before any of them is read.
+                ("600 rows", dict(rows=[None] * 600)),
                 ("nothing to paint", dict(rows=["..."])),
                 ("one character", dict(rows=["#"], mark="##")),
                 ("one character", dict(rows=["#"], mark="")),

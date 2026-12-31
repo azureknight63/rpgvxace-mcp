@@ -345,7 +345,7 @@ def _drawn(args: dict[str, Any], width: int,
            height: int) -> list[tuple[int, int]]:
     """The cells a drawing marks: lines of text laid on the map at x, y.
 
-    Every other character is left alone, so one drawing can hold a path, a
+    Every other character paints nothing, so one drawing can hold a path, a
     pond and a wood and be painted once for each of their marks.
     """
     rows = opt_list(args, "rows")
@@ -353,6 +353,9 @@ def _drawn(args: dict[str, Any], width: int,
     if len(mark) != 1:
         raise ToolError("mark is one character of the drawing, not %d"
                         % len(mark))
+    if len(rows or ()) > height:
+        raise ToolError("a drawing of %d rows does not fit inside this %dx%d "
+                        "map" % (len(rows), width, height))
     if not rows or not all(isinstance(row, str) for row in rows):
         raise ToolError("rows needs at least one line of text, each a string")
     left = opt_int_default(args, "x", 0, minimum=0, maximum=width - 1)
@@ -473,7 +476,9 @@ def _refuse_engine(ctx: Context) -> None:
                       maxItems=MAX_PAINT_CELLS),
         "rows": prop(ARR, "For paint: a drawing, one string per map row laid "
                           "at x, y (default 0, 0); the cells holding mark are "
-                          "painted and all others left alone.",
+                          "painted. Other cells keep their terrain; those "
+                          "beside a painted one are re-shaped to join it. At "
+                          "most %d cells in all." % MAX_CELLS_PER_READ,
                      items={"type": STR}),
         "mark": prop(STR, "For paint with rows: the character to paint "
                           "(default #)."),

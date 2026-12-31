@@ -67,7 +67,8 @@ Work in this order:
    full they are.
 2. **Draw the ground as text**, one line per map row and one character per
    terrain, and paint it with `map_paint op=paint rows=[...] mark="#"`, once
-   per terrain. Do not use `fill`, `room`, `corridor` or loops over
+   per terrain. A drawing holds up to 20,000 cells; draw a larger map in
+   parts, placed with `x` and `y`. Do not use `fill`, `room`, `corridor` or loops over
    rectangles for natural ground, except for the base layer under it all.
    A path across a meadow (`#`) with a pond (`~`):
 
