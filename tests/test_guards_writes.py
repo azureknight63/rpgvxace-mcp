@@ -798,6 +798,12 @@ class TestEveryPreviewReadsAsAPreview(ToolTest):
         # refusal). `TestAnEditCanBeTakenBack` in test_undo_tools makes
         # real edits first and checks the preview leads with `dry_run`.
         "undo op=revert": "previewed in test_undo_tools, after real edits",
+        "map_objects op=guide": "returns the map building rules",
+        "map_objects op=sheet": "draws a tileset sheet to the render cache",
+        "map_objects op=check": "lists the cut-off pieces on a map",
+        # Reads the tileset's picture, which this fixture does not have.
+        "map_objects op=place": "previewed in test_map_objects, which paints "
+                                "the sheet it needs",
         "map_stamp op=list": "lists the stamps kept in the work folder",
         # Writes one file under .rpgvxace-mcp/exports, which is a cache
         # like a render and no project data; op=import is the write.

@@ -77,6 +77,7 @@ from ..schema import (
     new_event_command,
     on_map,
 )
+from .map_graphics import _cut_warning
 from .registry import (
     ARR,
     BOOL,
@@ -1106,6 +1107,8 @@ def _op_paste(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
         reshaped = (_reshape(data, stamp, turn, x, y, inside_width,
                              inside_height, reshape_edges)
                     if engine == "vx_ace" else 0)
+        warning = _cut_warning(ctx, game_map,
+                               (x, y, inside_width, inside_height))
         summary = ("pasted stamp %s (%dx%d%s) at (%d, %d)"
                    % (name, new_width, new_height,
                       "" if turn.identity else ", mirror %s rotate %d"
@@ -1137,6 +1140,7 @@ def _op_paste(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
     reply.update(partial("events", truncated=bool(skipped),
                          notes=event_notes))
     reply.update(_flag_reply(flagger))
+    reply.update(warning)
     return write_reply(reply, dry_run)
 
 

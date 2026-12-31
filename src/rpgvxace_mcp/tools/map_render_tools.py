@@ -14,15 +14,9 @@ in force, and `map_render` says so rather than leaving a caller to find out.
 
 from __future__ import annotations
 
-import hashlib
-import os
-import re
-import tempfile
-from collections import OrderedDict
-from pathlib import Path
 from typing import Any, NamedTuple
 
-from ..project import MAX_MAP_ID, _contained
+from ..project import MAX_MAP_ID
 from ..render import overlays as marks, png
 from ..render.canvas import resize_nearest, to_rgb
 from ..render.layouts import ACE_LAYOUT, VX_LAYOUT, Layout, xp_layout
@@ -31,6 +25,14 @@ from ..render.tiles import SHEET_NAMES, TILE
 from ..rubytypes import RubyHash, RubyObject, Table, as_list
 from ..schema import TILE_LAYER_COUNT, XP_AUTOTILES, on_map
 from .map_common import _check_budget
+from .map_graphics import (
+    MAX_INLINE_IMAGE_BYTES,
+    MAX_KEPT_RENDERS,
+    _SHEETS,  # noqa: F401  the one cache, under the name its tests clear
+    _load_graphic,
+    _tileset_of,
+    _write_picture,
+)
 from .registry import (
     ARR,
     BOOL,
@@ -65,15 +67,6 @@ MAX_NATIVE_PIXELS = 12_000_000
 MAX_OUTPUT_PIXELS = 4_194_304
 
 
-# The largest PNG a reply also carries inline, as an MCP image block. The
-# server refuses a reply whose text and base64 image pass its own budget, so
-# this sits well under it (base64 is four characters for three bytes) and a
-# render that worked is never turned into an error by its size; a larger
-# picture is still written and its path returned. The same as the live
-# screenshot's ceiling, so one size of picture comes back the same way.
-MAX_INLINE_IMAGE_BYTES = 1_000_000
-
-
 TILE_SIZES = (4, 64)
 RENDER_EVENTS = ("graphics", "markers", "none")
 
@@ -90,52 +83,6 @@ MAX_RENDER_EVENTS = 2000
 # How many different character sheets one render opens. Each is a PNG decode
 # in Python of up to `png.MAX_PNG_PIXELS`; a map has a handful.
 _MAX_CHARACTER_SHEETS = 32
-
-
-# How many pictures `.rpgvxace-mcp/renders/` keeps; the oldest go first. A
-# render's name is a hash of its bytes, so an unchanged map re-renders to the
-# file it already has and only a changed one adds to the folder.
-MAX_KEPT_RENDERS = 40
-
-
-# Decoded sheets, shared by every render this process makes. Keyed by file,
-# modification time and size so an edited tileset is not served stale. A
-# tileset is nine sheets of at most a few megabytes decoded.
-MAX_CACHED_SHEETS = 24
-_SHEETS: "OrderedDict[tuple[str, int, int], png.Image]" = OrderedDict()
-
-
-def _read_sheet(path: Path) -> png.Image:
-    """One decoded PNG, from the cache when the file has not changed."""
-    info = path.stat()
-    if info.st_size > png.MAX_PNG_BYTES:
-        raise png.PngError("the file is %d bytes, above the %d this reader "
-                           "opens" % (info.st_size, png.MAX_PNG_BYTES))
-    key = (str(path), info.st_mtime_ns, info.st_size)
-    cached = _SHEETS.get(key)
-    if cached is not None:
-        _SHEETS.move_to_end(key)
-        return cached
-    image = png.decode(path.read_bytes())
-    _SHEETS[key] = image
-    while len(_SHEETS) > MAX_CACHED_SHEETS:
-        _SHEETS.popitem(last=False)
-    return image
-
-
-def _load_graphic(ctx: Context, kind: str, name: str) -> png.Image:
-    """A PNG from the project or its RTP, or an error saying why not."""
-    path = ctx.project.asset_file(kind, name)
-    if path is None:
-        raise ToolError("no file named \"%s\" in Graphics/%s or any RTP"
-                        % (name, kind.capitalize()))
-    if path.suffix.lower() != ".png":
-        raise ToolError("%s is not a PNG, which is the only format this "
-                        "renderer reads" % path.name)
-    try:
-        return _read_sheet(path)
-    except (png.PngError, OSError) as exc:
-        raise ToolError("%s: %s" % (path.name, exc)) from exc
 
 
 # Why VX is refused unless the call asks for the remembered numbering, and what
@@ -232,20 +179,6 @@ def _engine_warning(plan: _Plan, flag_entries: int) -> str:
            "(%d entries)" % flag_entries
            if flag_entries else "which this project does not have, so no "
                                 "tile is drawn above characters"))
-
-
-def _tileset_of(ctx: Context, game_map: RubyObject, refresh: bool
-                ) -> tuple[int, RubyObject]:
-    tileset_id = game_map.get("tileset_id")
-    if isinstance(tileset_id, bool) or not isinstance(tileset_id, int):
-        raise ToolError("this map's tileset_id is not a number, so there is "
-                        "no tileset to draw it with")
-    entry = ctx.project.get_entry("tilesets", tileset_id, refresh)
-    if not isinstance(entry, RubyObject):
-        raise ToolError("this map uses tileset %d, which Tilesets does not "
-                        "have, so its tiles have no sheets to be cut from"
-                        % tileset_id)
-    return tileset_id, entry
 
 
 def _sheet_files(ctx: Context, plan: _Plan, tileset: RubyObject
@@ -369,55 +302,6 @@ def _overlay_notes(overlays: list[str], result, flag_entries: int,
             "page, with its conditions not evaluated, and vehicles, a looping "
             "map and cells outside the window are not shown.")
     return notes
-
-
-# The names `_write_picture` makes: `?` in the glob matches any character, so
-# a person's `map-0001-holidaypic.png` in a shared folder looked like ours.
-_OWN_PICTURE = re.compile(r"map-[0-9]{4}-[0-9a-f]{10}\.png")
-
-
-def _write_picture(ctx: Context, data: bytes, map_id: int) -> Path:
-    """Put the PNG in the render folder, and trim the folder to its ceiling."""
-    folder = ctx.project.render_dir()
-    # Checked before it is made: a link planted as the work folder carried
-    # the `mkdir` outside the project before the check below refused.
-    if ctx.project.render_dir_override is None:
-        _contained(folder, ctx.project.root, "the render folder")
-    folder.mkdir(parents=True, exist_ok=True)
-    name = "map-%04d-%s.png" % (map_id, hashlib.sha1(data).hexdigest()[:10])
-    target = folder / name
-    # A render folder inside the project is held to the project, so a link
-    # planted there cannot carry the write somewhere else.
-    if ctx.project.render_dir_override is None:
-        _contained(target, ctx.project.root, "the render file")
-    # A temp file made new, under a name of its own. `<picture>.tmp` was a
-    # name an attacker could predict (the picture is named by a hash of its
-    # bytes), and `write_bytes` follows a link planted there.
-    descriptor, temporary_name = tempfile.mkstemp(
-        dir=folder, prefix=name + ".", suffix=".tmp")
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
-        os.replace(temporary, target)
-    except BaseException:
-        # The trim below never matches a `.tmp`, so one left here stays.
-        try:
-            temporary.unlink()
-        except OSError:
-            pass
-        raise
-    # Only names this function writes: `map-*.png` also took the pictures a
-    # person kept in a shared `--render-dir`.
-    kept = sorted((p for p in folder.glob("map-????-??????????.png")
-                   if p.is_file() and _OWN_PICTURE.fullmatch(p.name)),
-                  key=lambda p: p.stat().st_mtime_ns, reverse=True)
-    for stale in kept[MAX_KEPT_RENDERS:]:
-        try:
-            stale.unlink()
-        except OSError:
-            pass
-    return target
 
 
 @tool(

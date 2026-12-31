@@ -374,6 +374,8 @@ class TestTheAnalysisLayeringIsAcyclic(unittest.TestCase):
         # marks drawn from what they say, then the scene that places both.
         "passability": {"tiles"},
         "overlays": {"png", "canvas", "tiles", "passability"},
+        # What the tiles of a sheet are pieces of: pixels in, ids out.
+        "objects": {"png", "tiles"},
         # One engine's tile model as a value, which the scene is given.
         "layouts": {"png", "tiles", "xp_tiles", "overlays"},
         "scene": {"png", "canvas", "tiles", "passability", "overlays",
@@ -416,7 +418,8 @@ class TestTheAnalysisLayeringIsAcyclic(unittest.TestCase):
     # is held by `test_live_reaches_render_only_through_its_bottom_layer`.
     ROOT_UNORDERED = {
         "analysis", "autotile", "commands", "convert", "docs", "live",
-        "lore_export", "lore_guidance", "lore_store", "marshal_rb", "render",
+        "lore_export", "lore_guidance", "lore_store", "map_guide",
+        "marshal_rb", "render",
         "rubytypes", "schema", "server", "tools", "__main__",
     }
 

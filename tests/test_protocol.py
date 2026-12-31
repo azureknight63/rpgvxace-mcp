@@ -319,6 +319,7 @@ class TestResources(ProtocolTest):
             "rpgvxace://reference/data-format",
             "rpgvxace://reference/event-commands",
             "rpgvxace://guide/workflow",
+            "rpgvxace://guide/map-building",
         })
         for resource in resources:
             self.assertEqual(resource["mimeType"], "text/markdown")

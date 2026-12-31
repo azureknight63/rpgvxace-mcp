@@ -27,6 +27,7 @@ from .map_common import (
     _check_budget,
     _check_tile,
 )
+from .map_graphics import _cut_warning
 from .registry import (
     ARR,
     Context,
@@ -260,7 +261,9 @@ def _cells_from_rows(ctx: Context, args: dict[str, Any],
     "view=shadow reads and writes just that part of layer 3 and keeps the "
     "other (z defaults to 3 with a view); the default view=raw is the stored "
     "value. map_get reports the layers a given map actually has. Rows come "
-    "back as arrays of values, top row first." % (MAX_REGION_ID, MAX_SHADOW),
+    "back as arrays of values, top row first. A write that leaves a piece of "
+    "a multi-tile object without the rest of it carries "
+    "cut_objects_warning; map_objects places such objects whole." % (MAX_REGION_ID, MAX_SHADOW),
     schema({
         "map_id": prop(INT, "Which map.", minimum=1, maximum=MAX_MAP_ID),
         "op": prop(STR, "read (default), write, or fill.",
@@ -327,10 +330,13 @@ def map_tiles(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
     filename = ctx.project.map_file(map_id)
     with ctx.staged(filename) as write_landed:
         rect.paint(cells)
+        warning = ({} if rect.z >= TILE_LAYER_COUNT else _cut_warning(
+            ctx, game_map, (rect.x, rect.y, rect.width, rect.height)))
         write = write_landed.save(filename, dry_run=dry_run,
                                   tool="map_tiles", summary=summary)
     region["changed"] = summary
     region["write"] = write
+    region.update(warning)
     # `changed` becomes `would_change`: "filled 5x5 at (0, 0) with tile 12"
     # is a sentence about something that happened, and on a dry run it did
     # not.

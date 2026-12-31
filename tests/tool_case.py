@@ -67,6 +67,7 @@ from rpgvxace_mcp.tools import (  # noqa: E402,F401
     map_common,
     map_critique_tools,
     map_edit_tools,
+    map_objects_tools,
     map_paint_tools,
     map_read_tools,
     map_render_tools,

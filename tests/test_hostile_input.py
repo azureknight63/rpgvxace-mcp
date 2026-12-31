@@ -893,8 +893,8 @@ class TestMapRenderIsBoundedAndStaysInItsFolder(ToolTest):
         self.assertIsNotNone(result)
 
     def test_a_failed_move_leaves_no_temp_file(self):
-        from rpgvxace_mcp.tools import map_render_tools
-        with mock.patch.object(map_render_tools.os, "replace",
+        from rpgvxace_mcp.tools import map_graphics
+        with mock.patch.object(map_graphics.os, "replace",
                                side_effect=OSError("denied")):
             with self.assertRaises(Exception):
                 self.render()

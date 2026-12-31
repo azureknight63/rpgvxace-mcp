@@ -48,6 +48,7 @@ SWITCH_USAGE = _SRC + "analysis/switch_usage.py"
 WALK = _SRC + "analysis/walk.py"
 
 
+RENDER_OBJECTS = _SRC + "render/objects.py"
 RENDER_PNG = _SRC + "render/png.py"
 RENDER_SCENE = _SRC + "render/scene.py"
 RENDER_TILES = _SRC + "render/tiles.py"
@@ -79,6 +80,8 @@ MAP_COMMON = _SRC + "tools/map_common.py"
 MAP_EDIT = _SRC + "tools/map_edit_tools.py"
 MAP_PAINT = _SRC + "tools/map_paint_tools.py"
 MAP_READ = _SRC + "tools/map_read_tools.py"
+MAP_GRAPHICS = _SRC + "tools/map_graphics.py"
+MAP_OBJECTS = _SRC + "tools/map_objects_tools.py"
 MAP_RENDER = _SRC + "tools/map_render_tools.py"
 MAP_TILE = _SRC + "tools/map_tile_tools.py"
 MISC_TOOLS = _SRC + "tools/misc_tools.py"
@@ -570,6 +573,10 @@ LOREDEMO = _at("test_lore_bible", "TestTheBaselineOfTheDemoProject")
 LORESTORY = _at("test_lore_bible", "TestTheBaselineOfAProjectWithAStory")
 LORENOUNS = _at("test_lore_bible", "TestWhichWordsAreNames")
 LORETIERS = _at("test_lore_bible", "TestTiers")
+OBJECTCUTS = _at("test_map_objects", "TestFindingCuts")
+OBJECTSHEET = _at("test_map_objects", "TestReadingASheet")
+OBJECTPLACE = _at("test_map_objects", "TestPlacing")
+OBJECTCHECK = _at("test_map_objects", "TestChecking")
 LORECAPS = _at("test_lore_bible", "TestTheTablesThatGrowAreCapped")
 LOREBOUNDED = _at("test_lore_bible", "TestTheScanIsBoundedWhateverTheProjectHolds")
 LOREVARIANTS = _at("test_lore_bible", "TestSpellingVariants")
@@ -2856,14 +2863,14 @@ GUARDS = [
         'VX keeps one global tileset in Graphics/System with another autotile layout, and drawing it with Ace\'s tables gives a confident picture of the wrong tiles',
     ),
     Guard(
-        'the render folder keeps a bounded number of pictures', MAP_RENDER,
+        'the render folder keeps a bounded number of pictures', MAP_GRAPHICS,
         '    for stale in kept[MAX_KEPT_RENDERS:]:',
         '    for stale in []:',
         [RENDEROPT + "test_the_render_folder_keeps_only_the_newest"],
         'every edit to a map is a new picture under a new name, so a session of editing and looking fills the folder without bound',
     ),
     Guard(
-        'a decoded sheet is keyed by its file\'s modification time', MAP_RENDER,
+        'a decoded sheet is keyed by its file\'s modification time', MAP_GRAPHICS,
         '    key = (str(path), info.st_mtime_ns, info.st_size)',
         '    key = (str(path), 0, 0)',
         [RENDERSHEET + "test_an_edited_sheet_is_read_again"],
@@ -4059,22 +4066,22 @@ GUARDS = [
         '2,000 events each naming a different sheet decoded 2,000 PNGs of up to 8 megapixels',
     ),
     Guard(
-        'the render folder is checked before it is made', _SRC + "tools/map_render_tools.py",
+        'the render folder is checked before it is made', MAP_GRAPHICS,
         '''        _contained(folder, ctx.project.root, "the render folder")''',
         '''        pass''',
         [HOSTILERENDER + 'test_the_folder_is_checked_before_it_is_made'],
         'a junction planted as the work folder carried the mkdir outside the project before the check refused',
     ),
     Guard(
-        'a failed render write removes its temp file', _SRC + "tools/map_render_tools.py",
+        'a failed render write removes its temp file', MAP_GRAPHICS,
         '''            temporary.unlink()''',
         '''            unused = temporary''',
         [HOSTILERENDER + 'test_a_failed_move_leaves_no_temp_file'],
         'a failed os.replace left name.png.tmp, which the trim glob never matches',
     ),
     Guard(
-        'the render trim names only its own pictures', _SRC + "tools/map_render_tools.py",
-        ['''    kept = sorted((p for p in folder.glob("map-????-??????????.png")''',
+        'the render trim names only its own pictures', MAP_GRAPHICS,
+        ['''    kept = sorted((p for p in folder.glob("*-????-??????????.png")''',
          '''                   if p.is_file() and _OWN_PICTURE.fullmatch(p.name)),'''],
         ['''    kept = sorted((p for p in folder.glob("map-*.png")''',
          '''                   if p.is_file()),'''],
@@ -4147,7 +4154,7 @@ GUARDS = [
         'the shared decode budget counted strings only: a Marshal link to one million-element list of integers was walked in full by every command holding it',
     ),
     Guard(
-        'a render writes through a temp file of its own making', _SRC + "tools/map_render_tools.py",
+        'a render writes through a temp file of its own making', MAP_GRAPHICS,
         '''    descriptor, temporary_name = tempfile.mkstemp(''',
         '''    descriptor, temporary_name = os.open(folder / (name + ".tmp"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC), str(folder / (name + ".tmp")) ; _unused = dict(''',
         [HOSTILERE + 'test_a_predictable_temp_name_is_not_written_through'],
@@ -4168,7 +4175,7 @@ GUARDS = [
         'restore_backup(files=[]) meant every file; only the tool layer refused it',
     ),
     Guard(
-        'the render trim checks the hash, not just the wildcards', _SRC + "tools/map_render_tools.py",
+        'the render trim checks the hash, not just the wildcards', MAP_GRAPHICS,
         '''                   if p.is_file() and _OWN_PICTURE.fullmatch(p.name)),''',
         '''                   if p.is_file()),''',
         [HOSTILERENDER + 'test_only_its_own_pictures_are_trimmed'],
@@ -6273,5 +6280,54 @@ GUARDS = [
         '''    if False and ctx.project.read_only:''',
         [LORETIERS + 'test_a_read_only_server_scans_for_the_suggestion_instead_of_asking_for_a_scan'],
         'a read-only server can never save a scan, so tiers kept saying to run one and no suggestion was ever possible',
+    ),
+    Guard(
+        'two solid squares are never one object', RENDER_OBJECTS,
+        '''    if fit.full and max(clear_a, clear_b) < _MIN_CLEAR:''',
+        '''    if False:''',
+        [OBJECTSHEET + 'test_solid_squares_side_by_side_are_not_one_object'],
+        'every crate beside a crate was reported as half an object',
+    ),
+    Guard(
+        'an object may run off the edge of the map', RENDER_OBJECTS,
+        '''            if around is None or any(''',
+        '''            if around is not None and any(''',
+        [OBJECTCUTS + 'test_the_map_edge_cuts_nothing'],
+        'a tree at the border of a map was reported as cut',
+    ),
+    Guard(
+        'a middle piece knows the ends drawn elsewhere', RENDER_OBJECTS,
+        '''                     else sheet.enders(index, side))''',
+        '''                     else ())''',
+        [OBJECTCUTS + 'test_a_middle_alone_is_cut_at_both_ends'],
+        'a hedge of middle pieces ended in a straight cut and passed the check',
+    ),
+    Guard(
+        'a tile of pure shadow is placed with its object', MAP_OBJECTS,
+        '''if tile is None or pieces.empty(tile) else''',
+        '''if tile is None or pieces.blank(tile) else''',
+        [OBJECTPLACE + 'test_a_tile_of_only_shadow_is_placed_with_its_object'],
+        'a placed tree lost the end of its shadow',
+    ),
+    Guard(
+        'placing refuses an occupied cell', MAP_OBJECTS,
+        '''    if occupied and not overwrite:''',
+        '''    if False:''',
+        [OBJECTPLACE + 'test_an_occupied_cell_is_refused_and_nothing_is_written'],
+        'one tree placed over another cut the first, which is the fault the tool exists to prevent',
+    ),
+    Guard(
+        'a write warns about the half that stayed', MAP_GRAPHICS,
+        '''    left, top = max(x - 1, 0), max(y - 1, 0)''',
+        '''    left, top = x, y''',
+        [OBJECTPLACE + 'test_overwriting_half_a_tree_warns_about_the_half_that_stayed'],
+        'overwriting half a tree reported nothing, because the cut is on the cells beside the write',
+    ),
+    Guard(
+        'an event can be the other half of an object', MAP_GRAPHICS,
+        '''                + from_events.get((x, y), []))''',
+        '''                )''',
+        [OBJECTCHECK + 'test_the_other_half_may_be_an_event'],
+        'a door whose top is a tile and whose bottom is an event was reported as cut',
     ),
 ]

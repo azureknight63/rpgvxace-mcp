@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE))  # tool_case: bare-name import must work from the 
 
 from rpgvxace_mcp.project import Project  # noqa: E402
 from rpgvxace_mcp.render import png  # noqa: E402
-from rpgvxace_mcp.tools import map_render_tools  # noqa: E402
+from rpgvxace_mcp.tools import map_graphics, map_render_tools  # noqa: E402
 from rpgvxace_mcp.server import MAX_TOOL_RESULT_CHARS, Server  # noqa: E402
 from rpgvxace_mcp.tools.registry import (  # noqa: E402
     Context,
@@ -371,7 +371,7 @@ class TestOptions(MapRenderTest):
         self.assertNotEqual(base.data, grid.data)
 
     def test_the_render_folder_keeps_only_the_newest(self):
-        with mock.patch.object(map_render_tools, "MAX_KEPT_RENDERS", 2):
+        with mock.patch.object(map_graphics, "MAX_KEPT_RENDERS", 2):
             for column in range(4):
                 self.project.load_map(1).get("data").set(column, 14, 0, 0)
                 self.render()
