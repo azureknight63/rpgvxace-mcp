@@ -81,6 +81,7 @@ MAP_EDIT = _SRC + "tools/map_edit_tools.py"
 MAP_PAINT = _SRC + "tools/map_paint_tools.py"
 MAP_READ = _SRC + "tools/map_read_tools.py"
 MAP_GRAPHICS = _SRC + "tools/map_graphics.py"
+REGULARITY = _SRC + "analysis/regularity.py"
 MAP_OBJECTS = _SRC + "tools/map_objects_tools.py"
 MAP_RENDER = _SRC + "tools/map_render_tools.py"
 MAP_TILE = _SRC + "tools/map_tile_tools.py"
@@ -577,6 +578,7 @@ OBJECTCUTS = _at("test_map_objects", "TestFindingCuts")
 OBJECTSHEET = _at("test_map_objects", "TestReadingASheet")
 OBJECTPLACE = _at("test_map_objects", "TestPlacing")
 OBJECTCHECK = _at("test_map_objects", "TestChecking")
+REGULAR = _at("test_map_objects", "TestRuledAndMirroredMaps")
 LORECAPS = _at("test_lore_bible", "TestTheTablesThatGrowAreCapped")
 LOREBOUNDED = _at("test_lore_bible", "TestTheScanIsBoundedWhateverTheProjectHolds")
 LOREVARIANTS = _at("test_lore_bible", "TestSpellingVariants")
@@ -6356,5 +6358,33 @@ GUARDS = [
         '''find_cuts(placed(), drawn_at, sheets)''',
         [OBJECTCHECK + 'test_the_work_of_one_check_is_bounded'],
         'a crafted map filled the memory with millions of cuts',
+    ),
+    Guard(
+        'an autotile shape is not another ground', REGULARITY,
+        '''    return tile_id if kind is None else first_id(kind)''',
+        '''    return tile_id''',
+        [REGULAR + 'test_a_band_across_the_map_is_all_straight_edges'],
+        'every corner piece ended an edge, so no ruled map was ever found',
+    ),
+    Guard(
+        'bare ground is no symmetry', REGULARITY,
+        '''                if here == there == bare:''',
+        '''                if False:''',
+        [REGULAR + 'test_an_empty_field_is_not_called_symmetrical'],
+        'an empty field was the most symmetrical map in the project',
+    ),
+    Guard(
+        'folding a large map is bounded', REGULARITY,
+        '''    reach = min(max(width // 8, 1), _MAX_FOLD_REACH)''',
+        '''    reach = max(width // 8, 1)''',
+        [REGULAR + 'test_a_cell_is_folded_a_bounded_number_of_times'],
+        'a 500 x 500 map took five times as long to fold, and a wider one more',
+    ),
+    Guard(
+        'a beam may end beside its post', RENDER_OBJECTS,
+        '''                    edge, sheet.edge(partner, FACING[side])) < _THIN):''',
+        '''                    edge, sheet.edge(partner, FACING[side])) < 0):''',
+        [OBJECTCUTS + 'test_a_beam_may_end_beside_the_post_that_joins_it'],
+        'the end post of every short pier was reported as cut',
     ),
 ]

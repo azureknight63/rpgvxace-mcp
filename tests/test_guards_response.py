@@ -268,6 +268,7 @@ class TestEveryCallerFacingCeilingIsDeclared(unittest.TestCase):
     # Each one needs a reason, because "internal" is the escape hatch here and
     # an escape hatch without a reason is where undeclared bounds come back.
     INTERNAL = {
+        "MAX_REGULARITY_CELLS": "maps past it are counted in maps_stopped",
         "MAX_WARNING_CELLS": "a larger write lands and its reply says it was "
                              "not checked, with the number",
         # Robustness limits on reading a file this server did not write. A

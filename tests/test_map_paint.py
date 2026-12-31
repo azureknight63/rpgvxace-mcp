@@ -334,6 +334,17 @@ class TestPaintingCellsAndBorders(PaintTest):
         self.assertEqual(shape(layer, 1, 1), 43)      # joined only right
         self.assertEqual(out["painted"], 3)
 
+    def test_a_drawing_paints_its_mark_and_leaves_the_rest(self):
+        out = self.paint(op="paint", map_id=1, kind="A2:1", x=2, y=3,
+                         rows=[".#~", "##"])
+        self.assertEqual(out["painted"], 3)
+        self.assertEqual(self.kinds(self.ground(1), 2, 3, 3, 2), [
+            [GROUND, OTHER_GROUND, GROUND],
+            [OTHER_GROUND, OTHER_GROUND, GROUND]])
+        self.paint(op="paint", map_id=1, kind="A2:1", x=2, y=3, mark="~",
+                   rows=[".#~", "##"])
+        self.assertEqual(self.ground(1).kind(4, 3), OTHER_GROUND)
+
     def test_a_border_paints_the_outline_only(self):
         self.paint(op="border", map_id=1, kind="A2:1", x=2, y=2, width=4,
                    height=3)
@@ -432,6 +443,24 @@ class TestRefusals(PaintTest):
                             x=0, y=0, width=5, height=5)
         self.assertEqual(bytes(self.project.load_map(1).get("data").data),
                          before)
+
+
+class TestRefusingADrawing(PaintTest):
+    def test_a_drawing_that_cannot_be_painted_is_refused(self):
+        for pattern, arguments in (
+                ("does not fit", dict(rows=["#" * 60])),
+                # Too many rows are refused before any of them is read.
+                ("600 rows", dict(rows=[None] * 600)),
+                ("nothing to paint", dict(rows=["..."])),
+                ("one character", dict(rows=["#"], mark="##")),
+                ("one character", dict(rows=["#"], mark="")),
+                ("at least one line", dict(rows=[])),
+                ("not both", dict(rows=["#"], cells=[[1, 1]])),
+                ("give its lines as rows", dict(cells=[[1, 1]], x=2))):
+            with self.subTest(arguments):
+                with self.assertRaises(ToolError) as caught:
+                    self.paint(op="paint", map_id=1, kind="A2:1", **arguments)
+                self.assertIn(pattern, str(caught.exception))
 
 
 class TestARoom(PaintTest):

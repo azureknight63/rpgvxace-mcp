@@ -326,6 +326,7 @@ class TestTheAnalysisLayeringIsAcyclic(unittest.TestCase):
         # per-map shapes rather than measuring blankness a second time.
         "lore_baseline": {"walk", "map_shape"},
         "tile_variety": {"walk"},
+        "regularity": {"walk"},
         "stat_outliers": {"walk"},
         # Fences a project's maps with `stat_outliers`' rule, and walks
         # nothing: it reads the replies the other scopes built.
@@ -650,6 +651,7 @@ class TestTheAnalysisLayeringIsAcyclic(unittest.TestCase):
         # `annotations` is the future import.
         modules = {"walk", "references", "reachability", "dead_ends",
                    "map_shape", "tile_variety", "stat_outliers",
+                   "regularity",
                    "summary", "switch_usage", "ref_sites", "lint",
                    "lore_baseline"}
         exported = {name for name in vars(analysis)

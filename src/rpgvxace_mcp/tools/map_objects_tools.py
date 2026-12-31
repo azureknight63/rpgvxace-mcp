@@ -38,6 +38,7 @@ from .map_graphics import (
     _ObjectSheets,
     _cut_rows,
     _cut_warning,
+    _layout_figures,
     _map_cuts,
     _tileset_of,
     _write_picture,
@@ -293,9 +294,18 @@ def _op_place(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
     return write_reply(reply, dry_run)
 
 
+LAYOUT_NOTE = (
+    "This layout is ruled or mirrored. Right for a room, a pier or a temple; "
+    "wrong for a wood, a shore, a cave or a village. Step and bend the "
+    "longest edges and make the two sides differ: section 4 of op=guide.")
+
+
 def _op_check(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
+    from ..analysis import map_regularity
+
     map_id = need_int(args, "map_id", minimum=1, maximum=MAX_MAP_ID)
-    report = _map_cuts(ctx, ctx.project.load_map(map_id))
+    game_map = ctx.project.load_map(map_id)
+    report = _map_cuts(ctx, game_map)
     rows, more = _cut_rows(report.cuts)
     reply: dict[str, Any] = {
         "map_id": map_id,
@@ -314,6 +324,13 @@ def _op_check(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
         "square tiles and event graphics are not judged; look at the map "
         "with map_render too.",)))
     reply.update(partial("sheets", not_read=report.not_read))
+    layout = map_regularity(game_map.get("data"))
+    if layout is None:
+        reply.update(partial("layout", stopped="this map holds no tiles"))
+    else:
+        reply["layout"] = _layout_figures(layout)
+        reply.update(partial("layout", notes=(
+            LAYOUT_NOTE if layout.worth_a_look else "",)))
     return reply
 
 
@@ -329,7 +346,9 @@ def _op_check(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
     "tile of the object and the cells the copies go to (up to %d); "
     "a cell already in use is refused unless overwrite. op=check lists the "
     "tiles on a map that are pieces of an object cut off on some side -- a "
-    "tree without its top, half a rock -- with the piece each needs. Which "
+    "tree without its top, half a rock -- with the piece each needs, and "
+    "gives the share of ground edges that run dead straight and of the map "
+    "that is mirrored left to right. Which "
     "tiles belong together is read from the pixels at tile borders: reliable "
     "on outlined objects, silent on square tiles, sometimes wrong on very "
     "thin or busy art." % MAX_PLACEMENTS,

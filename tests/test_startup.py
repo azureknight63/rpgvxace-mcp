@@ -33,6 +33,7 @@ HEAVY = (
     "rpgvxace_mcp.analysis.lore_baseline",
     "rpgvxace_mcp.analysis.map_shape",
     "rpgvxace_mcp.analysis.reachability",
+    "rpgvxace_mcp.analysis.regularity",
     "rpgvxace_mcp.analysis.stat_outliers",
     "rpgvxace_mcp.analysis.summary",
     "rpgvxace_mcp.analysis.switch_usage",

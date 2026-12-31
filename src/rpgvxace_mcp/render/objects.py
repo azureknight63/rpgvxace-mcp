@@ -440,11 +440,21 @@ def find_cuts(cells: Iterable["tuple[int, int, int, int]"],
             if around is None or any(base + n in around for n in needs):
                 continue
             edge = sheet.edge(index, side)
+            if (dx and partner is not None and _contact(
+                    edge, sheet.edge(partner, FACING[side])) < _THIN):
+                # A beam's or a rope's end: a post that joins the next one in
+                # a long run also stands at the end of a short one.
+                continue
             if any(_drawn_edge_fits(edge, other, side, sheets)
                    for other in around):
                 continue
             yield Cut(x, y, z, tile_id, side,
                       tuple(base + n for n in needs))
+
+
+def _contact(a: Edge, b: Edge) -> int:
+    """How many pixels of two facing edges meet."""
+    return bin(a.mask & b.mask).count("1")
 
 
 def _drawn_edge_fits(edge: Edge, tile_id: int, side: str,

@@ -12,6 +12,14 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 from tool_case import ToolTest  # noqa: E402
 
+from rpgvxace_mcp.analysis import (  # noqa: E402
+    LONG_EDGE,
+    MIRRORED_SHARE,
+    STRAIGHT_SHARE,
+    map_regularity,
+    regular_maps,
+)
+from rpgvxace_mcp.analysis.regularity import _folds  # noqa: E402
 from rpgvxace_mcp.docs import RESOURCES, server_instructions  # noqa: E402
 from rpgvxace_mcp.map_guide import MAP_GUIDE  # noqa: E402
 from rpgvxace_mcp.render import png  # noqa: E402
@@ -21,6 +29,7 @@ from rpgvxace_mcp.render.objects import (  # noqa: E402
     find_cuts,
     index_at,
 )
+from rpgvxace_mcp.rubytypes import Table  # noqa: E402
 from rpgvxace_mcp.tools import (  # noqa: E402
     map_critique_tools,
     map_graphics,
@@ -39,6 +48,10 @@ CRATE, CRATE_BESIDE = 50, 51
 STONE = 60
 # A tile holding only a faint shadow, right of a solid one.
 SHADOW = 71
+# Two posts of a pier, joined by a beam six pixels high.
+POST = 32
+# The same, with a beam that is ten pixels high on the left side only.
+TALL_POST = 34
 
 
 def _leaf(x, y):
@@ -89,6 +102,13 @@ def paint_sheet():
         for y in range(10, 20):
             for x in range(10, 20):
                 put(column * 32 + x, row * 32 + y, colour)
+    for post, beam in ((POST, 6), (POST + 1, 6), (TALL_POST, 10),
+                       (TALL_POST + 1, 6)):
+        column, row = cell_of(post)
+        for y in range(28):
+            for x in range(32):
+                if y < beam or 12 <= x < 20:
+                    put(column * 32 + x, row * 32 + y, (110, 70, 40, 255))
     return png.Image(512, 512, data)
 
 
@@ -141,13 +161,15 @@ class TestReadingASheet(unittest.TestCase):
 
 
 class TestFindingCuts(unittest.TestCase):
+    pieces = SheetPieces(SHEET)
+
     def cuts(self, rows):
         height, width = len(rows), len(rows[0])
         return [(c.x, c.y, c.side, c.needs) for c in find_cuts(
             [(x, y, 2, t) for y, row in enumerate(rows)
              for x, t in enumerate(row)],
             lambda x, y: [rows[y][x]] if 0 <= x < width and 0 <= y < height
-            else None, {0: SheetPieces(SHEET)})]
+            else None, {0: self.pieces})]
 
     def framed(self, rows):
         """The rows with an empty cell all round, so no side is the map's."""
@@ -160,6 +182,17 @@ class TestFindingCuts(unittest.TestCase):
         self.assertEqual(
             self.cuts(self.framed([[BUSH_TOP], [BUSH_BOTTOM]])), [])
         self.assertEqual(self.cuts(self.framed([[CRATE, 0, STONE]])), [])
+
+    def test_a_beam_may_end_beside_the_post_that_joins_it(self):
+        self.assertEqual(self.pieces.partner(POST, "right"), POST + 1)
+        self.assertEqual(self.cuts(self.framed([[POST], [POST + 1]])), [])
+
+    def test_only_the_pixels_that_meet_count_as_contact(self):
+        # The left post's side is ten pixels tall, and six of them touch.
+        self.assertEqual(self.pieces.partner(TALL_POST, "right"),
+                         TALL_POST + 1)
+        self.assertGreater(self.pieces.edge(TALL_POST, "right").opaque, 8)
+        self.assertEqual(self.cuts(self.framed([[TALL_POST]])), [])
 
     def test_a_top_without_its_bottom_is_cut_below(self):
         self.assertEqual(self.cuts(self.framed([[BUSH_TOP]])),
@@ -452,6 +485,107 @@ class TestChecking(MapObjectsTest):
         self.assertEqual(found["maps"][0]["cut_tiles"], 1)
 
 
+GRASS, PATH = 2048 + 16 * 48, 2048 + 17 * 48
+
+
+def ground(*rows, objects=()):
+    """A map drawn as text: `.` is grass and `#` is path."""
+    table = Table(len(rows[0]), len(rows), 4)
+    for y, row in enumerate(rows):
+        for x, mark in enumerate(row):
+            # The shape differs from cell to cell, as it does on a real map.
+            table.set(x, y, 0, (PATH if mark == "#" else GRASS) + (x + y) % 5)
+    for x, y in objects:
+        table.set(x, y, 2, STONE)
+    return table
+
+
+class TestRuledAndMirroredMaps(ToolTest):
+    RULED = ("............", "............", "############", "............")
+    WINDING = ("........###.", "..###..##...", ".##.####....", "##....#.....")
+
+    def test_a_band_across_the_map_is_all_straight_edges(self):
+        found = map_regularity(ground(*self.RULED))
+        self.assertEqual(found.straight_share, 1.0)
+        self.assertEqual([tuple(e) for e in found.longest],
+                         [(0, 1, "right", 12), (0, 2, "right", 12)])
+        self.assertTrue(found.worth_a_look)
+
+    def test_a_winding_path_has_no_straight_edge(self):
+        found = map_regularity(ground(*self.WINDING))
+        self.assertEqual(found.straight_share, 0.0)
+        self.assertLess(found.mirrored, MIRRORED_SHARE)
+        self.assertFalse(found.worth_a_look)
+
+    def test_an_edge_one_cell_short_is_not_ruled(self):
+        row = "#" * (LONG_EDGE - 1)
+        found = map_regularity(ground(row + ".", "." * LONG_EDGE))
+        self.assertEqual(found.longest, ())
+        found = map_regularity(ground(row + "#", "." * LONG_EDGE))
+        self.assertGreaterEqual(found.straight_share, STRAIGHT_SHARE)
+
+    def test_a_left_side_turned_over_is_mirrored(self):
+        half = ("#..#.", ".##..", "..#.#", "#.#..")
+        found = map_regularity(ground(*(r + r[::-1] for r in half)))
+        self.assertEqual(found.mirrored, 1.0)
+        self.assertEqual(found.mirror_x, 4.5)
+
+    def test_objects_count_in_the_fold(self):
+        field = ("..........",) * 4
+        left = [(0, 0), (1, 2), (2, 1), (3, 3), (2, 3)]
+        both = left + [(9 - x, y) for x, y in left]
+        self.assertEqual(
+            map_regularity(ground(*field, objects=both)).mirrored, 1.0)
+        self.assertLess(
+            map_regularity(ground(*field, objects=left)).mirrored,
+            MIRRORED_SHARE)
+
+    def test_an_empty_field_is_not_called_symmetrical(self):
+        found = map_regularity(ground(*("..........",) * 6))
+        self.assertIsNone(found.mirrored)
+        self.assertFalse(found.worth_a_look)
+
+    def test_a_cell_is_folded_a_bounded_number_of_times(self):
+        self.assertLessEqual(len(_folds(65535)), 25)
+        self.assertIn(65534, _folds(65535))
+        self.assertEqual(list(_folds(1)), [-1, 0, 1])
+        self.assertIsNone(map_regularity(ground(".")).mirrored)
+
+    def test_two_columns_of_posts_are_enough_to_fold(self):
+        posts = [(x, y) for x in (0, 9) for y in range(10)]
+        found = map_regularity(ground(*("." * 10,) * 10, objects=posts))
+        self.assertEqual(found.mirrored, 1.0)
+
+    def test_a_map_without_tiles_is_said_to_be_unmeasured(self):
+        self.ctx.project.load_map(1).set("data", Table(0, 0, 0))
+        self.assertIn("layout_stopped",
+                      self.call("map_objects", op="check", map_id=1))
+        self.assertIn(1, regular_maps(self.ctx.project)[1])
+
+    def test_the_check_and_the_scope_name_a_ruled_map(self):
+        clean = self.call("map_objects", op="check", map_id=1)
+        self.assertIn("straight_edges_share", clean["layout"])
+        table = self.ctx.project.load_map(1).get("data")
+        for z in range(3):
+            self.call("map_tiles", op="fill", map_id=1, x=0, y=0, z=z,
+                      width=table.xsize, height=table.ysize, tile_id=0)
+        self.call("map_tiles", op="fill", map_id=1, x=0, y=0, z=0,
+                  width=table.xsize, height=2, tile_id=GRASS)
+        reply = self.call("map_objects", op="check", map_id=1)
+        self.assertEqual(reply["layout"]["straight_edges_share"], 1.0)
+        self.assertIn("ruled or mirrored", reply["layout_note"])
+        scope = self.call("map_critique", scopes=["layout"])["layout"]
+        self.assertIn(1, [entry["map_id"] for entry in scope["maps"]])
+
+    def test_the_walk_of_the_project_is_bounded(self):
+        found, unmeasured = regular_maps(self.ctx.project, max_cells=0)
+        self.assertEqual(found, {})
+        self.assertIn(1, unmeasured)
+
+    def test_a_default_critique_does_not_list_every_room(self):
+        self.assertNotIn("layout", self.call("map_critique"))
+
+
 class TestTheGuide(ToolTest):
     def test_every_copy_of_the_guide_is_the_same_text(self):
         skill = (HERE.parent / "skills" / "map-building" / "SKILL.md"
@@ -464,6 +598,15 @@ class TestTheGuide(ToolTest):
         resource = next(r for r in RESOURCES
                         if r["uri"] == "rpgvxace://guide/map-building")
         self.assertEqual(resource["builder"](self.ctx.project), MAP_GUIDE)
+
+    def test_the_drawing_in_the_guide_keeps_the_guides_own_rules(self):
+        lines = [line.strip() for line in MAP_GUIDE.splitlines()
+                 if line.startswith("       ")
+                 and set(line.strip()) <= set(".,#~")]
+        self.assertEqual({len(line) for line in lines}, {24})
+        found = map_regularity(ground(*lines))
+        self.assertLess(found.straight_share, STRAIGHT_SHARE)
+        self.assertLess(found.mirrored, 0.6)
 
     def test_the_server_points_at_the_guide(self):
         self.assertIn("map_objects op=guide",
