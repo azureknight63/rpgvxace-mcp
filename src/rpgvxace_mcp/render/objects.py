@@ -27,7 +27,14 @@ projects, like the rest of this package.
 
 from __future__ import annotations
 
-from typing import Callable, Iterable, NamedTuple, Sequence
+from typing import (
+    Callable,
+    Iterable,
+    Iterator,
+    NamedTuple,
+    Protocol,
+    Sequence,
+)
 
 from .png import Image
 from .tiles import TILE
@@ -398,17 +405,23 @@ class Cut(NamedTuple):
     needs: "tuple[int, ...]"
 
 
+class Sheets(Protocol):
+    """Sheets by number: a dict of them, or something that reads on demand."""
+
+    def get(self, number: int) -> "SheetPieces | None":
+        """The sheet's pieces, or None when there is no reading it."""
+
+
 def find_cuts(cells: Iterable["tuple[int, int, int, int]"],
               at: Callable[[int, int], "Sequence[int] | None"],
-              sheets: "dict[int, SheetPieces]") -> "list[Cut]":
+              sheets: "Sheets") -> "Iterator[Cut]":
     """Every cut among placed tiles given as ``(x, y, z, tile_id)``.
 
     ``at`` gives all the tile ids drawn in a cell, whatever drew them, or
     None off the map: an object may run off the edge of the world.
-    ``sheets`` holds the pieces of B, C, D and E under 0 to 3; a tile of a
+    ``sheets`` gives the pieces of B, C, D and E for 0 to 3; a tile of a
     sheet that is not there is not judged.
     """
-    out: "list[Cut]" = []
     for x, y, z, tile_id in cells:
         if not 0 < tile_id < 4 * TILES_PER_SHEET:
             continue
@@ -430,13 +443,12 @@ def find_cuts(cells: Iterable["tuple[int, int, int, int]"],
             if any(_drawn_edge_fits(edge, other, side, sheets)
                    for other in around):
                 continue
-            out.append(Cut(x, y, z, tile_id, side,
-                           tuple(base + n for n in needs)))
-    return out
+            yield Cut(x, y, z, tile_id, side,
+                      tuple(base + n for n in needs))
 
 
 def _drawn_edge_fits(edge: Edge, tile_id: int, side: str,
-                     sheets: "dict[int, SheetPieces]") -> bool:
+                     sheets: "Sheets") -> bool:
     if not 0 < tile_id < 4 * TILES_PER_SHEET:
         return False
     sheet = sheets.get(tile_id // TILES_PER_SHEET)

@@ -13,10 +13,11 @@ import os
 import re
 import tempfile
 from collections import OrderedDict
+from itertools import islice
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Iterator, NamedTuple
 
-from ..project import _contained
+from ..project import ProjectError, _contained
 from ..render import png
 from ..render.objects import (
     Cut,
@@ -26,7 +27,7 @@ from ..render.objects import (
 )
 from ..rubytypes import RubyHash, RubyObject, Table, as_list
 from ..schema import TILE_LAYER_COUNT, on_map
-from .registry import Context, ToolError, decoded
+from .registry import Context, ToolError, decoded, partial
 
 
 # The largest PNG a reply also carries inline, as an MCP image block. The
@@ -174,24 +175,38 @@ def _pieces_of(image: png.Image) -> SheetPieces:
     return _PIECES[key]
 
 
-def _object_sheets(ctx: Context, tileset: RubyObject, wanted: "set[int]"
-                   ) -> "tuple[dict[int, SheetPieces], dict[str, str]]":
-    """The wanted B-E sheets of a tileset, and why any could not be read."""
-    names = as_list(tileset.get("tileset_names"))
-    sheets: dict[int, SheetPieces] = {}
-    unread: dict[str, str] = {}
-    for number in sorted(wanted):
+class _ObjectSheets:
+    """A tileset's B-E sheets, each read the first time it is asked for.
+
+    Which sheets a check needs is not known when it starts: a tile of B may
+    stand beside one of C that an event draws, or that lies outside the
+    window. ``not_read`` says why a sheet that was asked for is missing.
+    """
+
+    def __init__(self, ctx: Context, tileset: RubyObject):
+        self._ctx = ctx
+        self._names = as_list(tileset.get("tileset_names"))
+        self._read: "dict[int, SheetPieces | None]" = {}
+        self.not_read: dict[str, str] = {}
+
+    def get(self, number: int) -> "SheetPieces | None":
+        if number not in self._read:
+            self._read[number] = self._load(number)
+        return self._read[number]
+
+    def _load(self, number: int) -> "SheetPieces | None":
         place = _FIRST_OBJECT_SHEET + number
-        name = decoded(ctx, names[place]) if place < len(names) else ""
         letter = OBJECT_SHEETS[number]
+        name = (decoded(self._ctx, self._names[place])
+                if place < len(self._names) else "")
         if not name:
-            unread[letter] = "the tileset names no file for this sheet"
-            continue
+            self.not_read[letter] = "the tileset names no file for this sheet"
+            return None
         try:
-            sheets[number] = _pieces_of(_load_graphic(ctx, "tilesets", name))
+            return _pieces_of(_load_graphic(self._ctx, "tilesets", name))
         except ToolError as exc:
-            unread[letter] = "%s: %s" % (name, exc)
-    return sheets, unread
+            self.not_read[letter] = "%s: %s" % (name, exc)
+            return None
 
 
 def _event_tiles(game_map: RubyObject) -> "dict[tuple[int, int], list[int]]":
@@ -207,15 +222,24 @@ def _event_tiles(game_map: RubyObject) -> "dict[tuple[int, int], list[int]]":
     for _, event in events.sorted_items():
         if not isinstance(event, RubyObject):
             continue
+        x, y = event.get("x"), event.get("y")
+        if type(x) is not int or type(y) is not int:
+            continue
         for page in as_list(event.get("pages")):
             graphic = page.get("graphic") if isinstance(page, RubyObject) \
                 else None
             tile_id = graphic.get("tile_id") \
                 if isinstance(graphic, RubyObject) else None
             if type(tile_id) is int and tile_id > 0:
-                out.setdefault((event.get("x"), event.get("y")),
-                               []).append(tile_id)
+                out.setdefault((x, y), []).append(tile_id)
     return out
+
+
+# The largest map one check reads, in cells of its tile layers. The editor's
+# largest map, 500 x 500, is 750,000.
+MAX_CUT_MAP_CELLS = 1_000_000
+# How many cuts one check gathers; a map past it is wrong all over and says so.
+MAX_CUTS = 20_000
 
 
 class CutReport(NamedTuple):
@@ -224,12 +248,19 @@ class CutReport(NamedTuple):
     cuts: "list[Cut]"
     not_read: "dict[str, str]"
 
+    @property
+    def stopped(self) -> "str | None":
+        """Why the counts are too low, or None when they are whole."""
+        if len(self.cuts) < MAX_CUTS:
+            return None
+        return "stopped at %d cut sides; the map has more" % MAX_CUTS
+
 
 def _map_cuts(ctx: Context, game_map: RubyObject,
-              window: "tuple[int, int, int, int] | None" = None) -> CutReport:
-    """Every cut-off piece on a VX Ace map, or in one ``(x, y, w, h)`` of it.
+              where: "set[tuple[int, int]] | None" = None) -> CutReport:
+    """The cut-off pieces on a VX Ace map, or on the cells ``where`` names.
 
-    Only tiles in the window are judged; what they stand beside is read from
+    Only tiles on those cells are judged; what they stand beside is read from
     the whole map.
     """
     data = game_map.get("data")
@@ -237,18 +268,22 @@ def _map_cuts(ctx: Context, game_map: RubyObject,
         raise ToolError("this map's tile data is a %s rather than a Table"
                         % type(data).__name__)
     width, height = data.xsize, data.ysize
-    left, top, wide, tall = window or (0, 0, width, height)
     plane = width * height
     layers = min(data.zsize, TILE_LAYER_COUNT)
-    cells = []
-    for z in range(layers):
-        for y in range(top, top + tall):
-            start = z * plane + y * width
-            for x, tile_id in enumerate(
-                    data.data[start + left:start + left + wide], left):
+    if where is None and plane * layers > MAX_CUT_MAP_CELLS:
+        raise ToolError("this map has %d cells on its tile layers, above the "
+                        "%d one check reads" % (plane * layers,
+                                                MAX_CUT_MAP_CELLS))
+
+    def placed() -> "Iterator[tuple[int, int, int, int]]":
+        for z in range(layers):
+            for at in (range(plane) if where is None
+                       else sorted(y * width + x for x, y in where)):
+                tile_id = data.data[z * plane + at]
                 if 0 < tile_id < len(OBJECT_SHEETS) * TILES_PER_SHEET:
-                    cells.append((x, y, z, tile_id))
-    if not cells:
+                    yield at % width, at // width, z, tile_id
+
+    if next(placed(), None) is None:
         return CutReport([], {})
     from_events = _event_tiles(game_map)
 
@@ -259,58 +294,71 @@ def _map_cuts(ctx: Context, game_map: RubyObject,
                 + from_events.get((x, y), []))
 
     _, tileset = _tileset_of(ctx, game_map, False)
-    sheets, unread = _object_sheets(
-        ctx, tileset, {cell[3] // TILES_PER_SHEET for cell in cells})
-    return CutReport(find_cuts(cells, drawn_at, sheets), unread)
+    sheets = _ObjectSheets(ctx, tileset)
+    cuts = list(islice(find_cuts(placed(), drawn_at, sheets), MAX_CUTS))
+    return CutReport(cuts, sheets.not_read)
 
 
-# How many cells one row of a cut report lists; `cells_total` is the whole.
+# How many cells one row of a cut report lists; `cells_total` is the whole
+# and `cells_truncated` says that some are missing.
 MAX_CUT_CELLS = 60
 # How many different faults one map's report lists, the most repeated first.
 MAX_CUT_ROWS = 20
 # How many of them a write's warning carries.
 _WARNING_ROWS = 5
+# The most cells a write checks for its warning; a larger write says that it
+# was not checked.
+MAX_WARNING_CELLS = 70_000
 
 
-def _cut_rows(cuts: "list[Cut]", limit: int = MAX_CUT_ROWS
-              ) -> "tuple[list[dict[str, Any]], bool]":
+def _cut_rows(cuts: "list[Cut]", limit: int = MAX_CUT_ROWS,
+              cells: int = MAX_CUT_CELLS) -> (
+                  "tuple[list[dict[str, Any]], bool]"):
     """Cuts gathered by what is wrong, since one mistake is usually repeated.
 
-    At most ``limit`` rows, and whether there were more.
+    At most ``limit`` rows of ``cells`` cells, and whether there were more
+    rows. A row that leaves cells out says so.
     """
     grouped: dict[tuple, list[Cut]] = {}
     for cut in cuts:
         grouped.setdefault((cut.tile_id, cut.side, cut.needs), []).append(cut)
     rows = []
     for (tile_id, side, needs), found in sorted(
-            grouped.items(), key=lambda item: (-len(item[1]), item[0])):
+            grouped.items(),
+            key=lambda item: (-len(item[1]), item[0]))[:limit]:
         rows.append({
             "tile_id": tile_id, "cut_side": side,
             "needs_one_of": list(needs[:8]), "cells_total": len(found),
-            "cells": [[c.x, c.y, c.z] for c in found[:MAX_CUT_CELLS]]})
-    return rows[:limit], len(rows) > limit
+            "cells": [[c.x, c.y, c.z] for c in found[:cells]],
+            **partial("cells", truncated=len(found) > cells)})
+    return rows, len(grouped) > limit
 
 
 def _cut_warning(ctx: Context, game_map: RubyObject,
-                 window: "tuple[int, int, int, int]") -> dict[str, Any]:
+                 *areas: "tuple[int, int, int, int]") -> dict[str, Any]:
     """What a write reply says about pieces cut in or beside what it wrote.
 
-    Never an error: the write is good data whatever the picture looks like,
-    and a tileset that cannot be read is not the write's fault. The window
-    grows by one cell, because overwriting half of a tree leaves the cut on
-    the half that stayed.
+    ``areas`` are the ``(x, y, width, height)`` it touched. Never an error:
+    the write is good data whatever the picture looks like, and a tileset
+    that cannot be read is not the write's fault. Each area grows by one
+    cell, because overwriting half of a tree leaves the cut on the half that
+    stayed.
     """
     data = game_map.get("data")
     if ctx.project.engine != "vx_ace" or not isinstance(data, Table):
         return {}
-    x, y, width, height = window
-    left, top = max(x - 1, 0), max(y - 1, 0)
-    right = min(x + width + 1, data.xsize)
-    bottom = min(y + height + 1, data.ysize)
+    grown = [(range(max(x - 1, 0), min(x + width + 1, data.xsize)),
+              range(max(y - 1, 0), min(y + height + 1, data.ysize)))
+             for x, y, width, height in areas]
+    if sum(len(xs) * len(ys) for xs, ys in grown) > MAX_WARNING_CELLS:
+        return partial("cut_objects", stopped=(
+            "more than %d cells were written, so they were not checked for "
+            "cut-off objects; map_objects op=check does the whole map"
+            % MAX_WARNING_CELLS))
     try:
-        cuts = _map_cuts(ctx, game_map,
-                         (left, top, right - left, bottom - top)).cuts
-    except ToolError:
+        cuts = _map_cuts(ctx, game_map, {
+            (x, y) for xs, ys in grown for y in ys for x in xs}).cuts
+    except (ProjectError, ToolError):
         return {}
     if not cuts:
         return {}

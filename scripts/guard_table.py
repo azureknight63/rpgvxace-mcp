@@ -6318,8 +6318,10 @@ GUARDS = [
     ),
     Guard(
         'a write warns about the half that stayed', MAP_GRAPHICS,
-        '''    left, top = max(x - 1, 0), max(y - 1, 0)''',
-        '''    left, top = x, y''',
+        '''(range(max(x - 1, 0), min(x + width + 1, data.xsize)),
+              range(max(y - 1, 0), min(y + height + 1, data.ysize)))''',
+        '''(range(x, min(x + width, data.xsize)),
+              range(y, min(y + height, data.ysize)))''',
         [OBJECTPLACE + 'test_overwriting_half_a_tree_warns_about_the_half_that_stayed'],
         'overwriting half a tree reported nothing, because the cut is on the cells beside the write',
     ),
@@ -6329,5 +6331,30 @@ GUARDS = [
         '''                )''',
         [OBJECTCHECK + 'test_the_other_half_may_be_an_event'],
         'a door whose top is a tile and whose bottom is an event was reported as cut',
+    ),
+    Guard(
+        'the cut warning never stops a write', MAP_GRAPHICS,
+        '''    except (ProjectError, ToolError):
+        return {}''',
+        '''    except ToolError:
+        return {}''',
+        [OBJECTCHECK + 'test_a_write_lands_when_the_tilesets_cannot_be_read'],
+        'a damaged tilesets file made every tile write fail',
+    ),
+    Guard(
+        'an event without a place is passed over', MAP_GRAPHICS,
+        '''        if type(x) is not int or type(y) is not int:
+            continue''',
+        '''        if False:
+            continue''',
+        [OBJECTCHECK + 'test_a_write_lands_beside_an_event_without_a_place'],
+        'one malformed event made tile writes on its map fail',
+    ),
+    Guard(
+        'one check gathers a bounded number of cuts', MAP_GRAPHICS,
+        '''islice(find_cuts(placed(), drawn_at, sheets), MAX_CUTS)''',
+        '''find_cuts(placed(), drawn_at, sheets)''',
+        [OBJECTCHECK + 'test_the_work_of_one_check_is_bounded'],
+        'a crafted map filled the memory with millions of cuts',
     ),
 ]

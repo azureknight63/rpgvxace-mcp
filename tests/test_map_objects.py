@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 HERE = Path(__file__).resolve().parent
@@ -20,7 +21,10 @@ from rpgvxace_mcp.render.objects import (  # noqa: E402
     find_cuts,
     index_at,
 )
-from rpgvxace_mcp.tools import map_graphics  # noqa: E402
+from rpgvxace_mcp.tools import (  # noqa: E402
+    map_critique_tools,
+    map_graphics,
+)
 from rpgvxace_mcp.tools.registry import (  # noqa: E402
     ImageReply,
     ToolError,
@@ -183,8 +187,8 @@ class TestFindingCuts(unittest.TestCase):
         self.assertEqual(self.cuts([[BUSH_BOTTOM]]), [])
 
     def test_a_tile_of_a_sheet_that_was_not_read_is_not_judged(self):
-        self.assertEqual(find_cuts([(0, 0, 2, 256 + BUSH_TOP)],
-                                   lambda x, y: [0], {}), [])
+        self.assertEqual(list(find_cuts([(0, 0, 2, 256 + BUSH_TOP)],
+                                        lambda x, y: [0], {})), [])
 
 
 class MapObjectsTest(RefusalMixin, ToolTest):
@@ -354,6 +358,73 @@ class TestChecking(MapObjectsTest):
                   height=1, z=2, tile_id=BUSH_TOP)
         reply = self.call("map_objects", op="check", map_id=1)
         self.assertIn("B", reply["sheets_not_read"])
+
+    def cut_one(self):
+        """One write that leaves a cut, whatever else is wrong."""
+        return self.call("map_tiles", op="fill", map_id=1, x=3, y=4,
+                         width=1, height=1, z=2, tile_id=BUSH_TOP)
+
+    def test_a_write_lands_when_the_tilesets_cannot_be_read(self):
+        (self.ctx.project.data_dir / "Tilesets.rvdata2").write_bytes(b"\x00")
+        self.ctx.project.forget_cached()
+        reply = self.cut_one()
+        self.assertNotIn("cut_objects", reply)
+        self.assertEqual(self.tiles(3, 4, 1, 1), [[BUSH_TOP]])
+        scope = self.call("map_critique", scopes=["cut_objects"])
+        self.assertIn("map 1", scope["cut_objects"]["maps_not_read"])
+
+    def test_a_write_lands_beside_an_event_without_a_place(self):
+        self.call("event_edit", map_id=1, ops=[
+            {"op": "create", "x": 3, "y": 5, "name": "Trunk",
+             "patch": {"graphic": {"tile_id": BUSH_BOTTOM}}}])
+        events = self.ctx.project.load_map(1).get("events")
+        for _, event in events.sorted_items():
+            event.set("x", [3])
+        self.assertIn("cut_objects_warning", self.cut_one())
+
+    def test_the_other_half_may_be_on_another_sheet(self):
+        # The tileset's C is given B's picture, so C's bush bottom carries
+        # on B's bush top as well as B's own does.
+        tileset = self.ctx.project.load_file("Tilesets.rvdata2")[1]
+        tileset.get("tileset_names")[6] = tileset.get("tileset_names")[5]
+        self.call("event_edit", map_id=1, ops=[
+            {"op": "create", "x": 3, "y": 5, "name": "Trunk",
+             "patch": {"graphic": {"tile_id": 256 + BUSH_BOTTOM}}}])
+        self.assertNotIn("cut_objects_warning", self.cut_one())
+
+    def test_a_row_that_leaves_cells_out_says_so(self):
+        self.call("map_tiles", op="fill", map_id=1, x=3, y=4, width=4,
+                  height=1, z=2, tile_id=BUSH_TOP)
+        with mock.patch.object(map_graphics._cut_rows, "__defaults__",
+                               (map_graphics.MAX_CUT_ROWS, 3)):
+            row = self.call("map_objects", op="check",
+                            map_id=1)["cut_objects"][0]
+        self.assertEqual((row["cells_total"], len(row["cells"])), (4, 3))
+        self.assertTrue(row["cells_truncated"])
+
+    def test_the_work_of_one_check_is_bounded(self):
+        self.call("map_tiles", op="fill", map_id=1, x=3, y=4, width=4,
+                  height=1, z=2, tile_id=BUSH_TOP)
+        with mock.patch.object(map_graphics, "MAX_CUTS", 1):
+            reply = self.call("map_objects", op="check", map_id=1)
+        self.assertEqual(reply["cut_sides"], 1)
+        self.assertIn("stopped at 1", reply["cut_objects_stopped"])
+        with mock.patch.object(map_graphics, "MAX_CUT_MAP_CELLS", 10):
+            self.refused("map_objects", "above the 10 one check reads",
+                         op="check", map_id=1)
+        with mock.patch.object(map_graphics, "MAX_WARNING_CELLS", 2):
+            self.assertIn("op=check", self.cut_one()["cut_objects_stopped"])
+        with mock.patch.object(map_critique_tools, "MAX_CUT_PROJECT_CELLS",
+                               10):
+            scope = self.call("map_critique", scopes=["cut_objects"])
+        self.assertIn("used up", scope["cut_objects"]["maps_not_read"]["map 1"])
+
+    def test_two_copies_far_apart_do_not_check_what_lies_between(self):
+        self.call("map_tiles", op="fill", map_id=1, x=6, y=5, width=1,
+                  height=1, z=2, tile_id=BUSH_TOP)
+        reply = self.call("map_objects", op="place", map_id=1, tile_id=STONE,
+                          at=[[0, 0], [12, 9]])
+        self.assertNotIn("cut_objects_warning", reply)
 
     def test_a_tile_write_that_cuts_an_object_warns(self):
         reply = self.call("map_tiles", op="fill", map_id=1, x=3, y=4,

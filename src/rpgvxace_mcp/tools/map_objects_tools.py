@@ -35,10 +35,10 @@ from ..schema import TILE_LAYER_COUNT, on_map
 from .map_graphics import (
     MAX_INLINE_IMAGE_BYTES,
     OBJECT_SHEETS,
+    _ObjectSheets,
     _cut_rows,
     _cut_warning,
     _map_cuts,
-    _object_sheets,
     _tileset_of,
     _write_picture,
 )
@@ -107,12 +107,13 @@ def _tileset_arg(ctx: Context, args: dict[str, Any]
 
 
 def _one_sheet(ctx: Context, tileset: RubyObject, number: int) -> SheetPieces:
-    sheets, unread = _object_sheets(ctx, tileset, {number})
-    if number not in sheets:
+    sheets = _ObjectSheets(ctx, tileset)
+    pieces = sheets.get(number)
+    if pieces is None:
         raise ToolError("sheet %s of this tileset cannot be read: %s"
                         % (OBJECT_SHEETS[number],
-                           unread[OBJECT_SHEETS[number]]))
-    return sheets[number]
+                           sheets.not_read[OBJECT_SHEETS[number]]))
+    return pieces
 
 
 def _sheet_picture(pieces: SheetPieces, base: int) -> png.Image:
@@ -273,9 +274,8 @@ def _op_place(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
     with ctx.staged(filename) as landed_write:
         for (x, y), tile in writes.items():
             data.set(x, y, z, tile)
-        xs, ys = [x for x, _ in writes], [y for _, y in writes]
-        warning = _cut_warning(ctx, game_map, (
-            min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1))
+        warning = _cut_warning(ctx, game_map, *(
+            (x, y, len(shape[0]), len(shape)) for x, y in positions))
         write = landed_write.save(filename, dry_run=dry_run,
                                   tool="map_objects", summary=summary)
     reply: dict[str, Any] = {
@@ -303,7 +303,8 @@ def _op_check(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
         "cut_tiles": len({(c.x, c.y, c.z) for c in report.cuts}),
     }
     reply["cut_objects"] = rows
-    reply.update(partial("cut_objects", truncated=more, notes=(
+    reply.update(partial(
+        "cut_objects", truncated=more, stopped=report.stopped, notes=(
         "Each row is one mistake and the cells [x, y, layer] it is on: the "
         "tile is a piece of a larger object, and nothing on its cut_side "
         "carries it on. needs_one_of names the pieces that would. Read from "

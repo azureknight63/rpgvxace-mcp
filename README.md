@@ -275,7 +275,7 @@ about design quality, and runs several checks (`scopes` picks).
 
 Called with no `scopes` it runs reachability, dead_ends, switch_usage and
 cut_objects (which maps hold a piece of a tree or statue without the rest, read
-from the tileset art; `map_objects op=check` has every cell of one map) and
+from the tileset art; `map_objects op=check` says more about one map) and
 adds a **summary**: every finding worth a look, ranked, without the per-map
 and per-field tables (a default call on a 39-map project is about 7 KB; with
 every table it was 64 KB). Each finding has a `priority` (1 is first), a

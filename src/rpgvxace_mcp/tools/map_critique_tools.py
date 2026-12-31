@@ -29,6 +29,8 @@ from __future__ import annotations
 from typing import Any
 
 from ..analysis import WalkBudget
+from ..project import ProjectError
+from ..rubytypes import Table
 from .map_graphics import _cut_rows, _map_cuts
 from .registry import (
     ARR,
@@ -69,6 +71,8 @@ MAX_SUMMARY_FINDINGS = 20
 MAX_CUT_MAPS = 40
 _CUT_ROWS_PER_MAP = 3
 _CUT_CELLS_PER_ROW = 4
+# How many cells of every layer one call reads, across all maps.
+MAX_CUT_PROJECT_CELLS = 4_000_000
 
 
 def _cut_objects(ctx: Context) -> dict[str, Any]:
@@ -80,10 +84,18 @@ def _cut_objects(ctx: Context) -> dict[str, Any]:
             "read from VX Ace tilesets only; this is a %s project"
             % ctx.project.profile.label))}
     found, unread = [], {}
+    left = MAX_CUT_PROJECT_CELLS
     for map_id, game_map in iter_maps(ctx.project):
+        data = game_map.get("data")
+        size = len(data.data) if isinstance(data, Table) else 0
         try:
+            if size > left:
+                raise ToolError("not checked: the maps before it used up the "
+                                "%d cells one call reads"
+                                % MAX_CUT_PROJECT_CELLS)
+            left -= size
             report = _map_cuts(ctx, game_map)
-        except ToolError as exc:
+        except (ProjectError, ToolError) as exc:
             where = "map %d" % map_id
             unread[where] = str(exc)
             continue
@@ -91,21 +103,21 @@ def _cut_objects(ctx: Context) -> dict[str, Any]:
             where = "map %d sheet %s" % (map_id, sheet)
             unread[where] = why
         if report.cuts:
-            rows, more = _cut_rows(report.cuts, _CUT_ROWS_PER_MAP)
-            for row in rows:
-                row["cells"] = row["cells"][:_CUT_CELLS_PER_ROW]
+            rows, more = _cut_rows(report.cuts, _CUT_ROWS_PER_MAP,
+                                   _CUT_CELLS_PER_ROW)
             entry = {"map_id": map_id,
                      "cut_tiles": len({(c.x, c.y, c.z) for c in report.cuts}),
                      "examples": rows}
-            entry.update(partial("examples", truncated=more))
+            entry.update(partial("examples", truncated=more,
+                                 stopped=report.stopped))
             found.append(entry)
     found.sort(key=lambda entry: (-entry["cut_tiles"], entry["map_id"]))
     out: dict[str, Any] = {
         "maps_with_cuts": len(found), "maps": found[:MAX_CUT_MAPS],
         "note": "Tiles that are pieces of a larger object with nothing to "
                 "carry them on at cut_side. Read from the art: a prompt to "
-                "look, not a verdict. map_objects op=check lists every cell "
-                "of one map."}
+                "look, not a verdict. map_objects op=check says more "
+                "about one map."}
     out.update(partial("maps", truncated=len(found) > MAX_CUT_MAPS,
                        not_read=dict(list(unread.items())[:MAX_CUT_MAPS])))
     return out
