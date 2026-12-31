@@ -325,7 +325,9 @@ def _op_check(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
         "with map_render too.",)))
     reply.update(partial("sheets", not_read=report.not_read))
     layout = map_regularity(game_map.get("data"))
-    if layout is not None:
+    if layout is None:
+        reply.update(partial("layout", stopped="this map holds no tiles"))
+    else:
         reply["layout"] = _layout_figures(layout)
         reply.update(partial("layout", notes=(
             LAYOUT_NOTE if layout.worth_a_look else "",)))

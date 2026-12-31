@@ -35,6 +35,9 @@ overlap are merged.
   exactly (the middle of a hedge, drawn away from its ends) is cut when
   nothing next to it carries it on. A tile that matches only itself is a
   repeating pattern and may stop anywhere.
+- A side to the left or right that joins by fewer than eight pixels is never
+  cut: the beam of a pier's post reaches the next post in a long run and ends
+  in a short one.
 - The edge of the map cuts nothing. Tile graphics of events, on any page,
   count as part of the map.
 

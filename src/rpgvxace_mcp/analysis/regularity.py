@@ -45,9 +45,9 @@ STRAIGHT_SHARE = 0.3
 MIRRORED_SHARE = 0.7
 
 
-# Cell comparisons one map's folding may cost; a larger map is folded on
-# every second, third, ... row instead.
-MAX_FOLD_COMPARISONS = 400_000
+# How far from the middle a fold may lie, in half columns. It also bounds the
+# work: a cell is compared a dozen times at most, whatever the map's shape.
+_MAX_FOLD_REACH = 12
 
 
 # Cells one walk of the project may measure, as `tile_variety` bounds its own.
@@ -128,19 +128,21 @@ def _edges(ground: "list[list[Any]]") -> "list[StraightEdge]":
     return out
 
 
+def _folds(width: int) -> range:
+    """The folds tried: a fold at sum s puts column x opposite s - x."""
+    reach = min(max(width // 8, 1), _MAX_FOLD_REACH)
+    return range(width - 1 - reach, width + reach)
+
+
 def _fold(ground: "list[list[Any]]", objects: "list[list[bool]]"
           ) -> "tuple[float | None, float | None]":
     """The best mirrored share over the folds near the middle, and where."""
     height, width = len(ground), len(ground[0])
     bare = (Counter(c for row in ground for c in row).most_common(1)[0][0],
             False)
-    # A fold at sum s puts column x opposite column s - x.
-    reach = max(width // 8, 1)
-    folds = range(width - 1 - reach, width + reach)
-    step = 1 + len(folds) * width * height // (2 * MAX_FOLD_COMPARISONS)
-    rows = [list(zip(ground[y], objects[y])) for y in range(0, height, step)]
+    rows = [list(zip(ground[y], objects[y])) for y in range(height)]
     best: "tuple[float | None, float | None]" = (None, None)
-    for total in folds:
+    for total in _folds(width):
         same = counted = 0
         for row in rows:
             for x in range(max(total - width + 1, 0), (total + 1) // 2):
@@ -149,7 +151,7 @@ def _fold(ground: "list[list[Any]]", objects: "list[list[bool]]"
                     continue
                 counted += 1
                 same += here == there
-        if counted < _MIN_FOLD_CELLS * width * len(rows):
+        if 2 * counted < _MIN_FOLD_CELLS * width * height:
             continue
         if best[0] is None or same / counted > best[0]:
             best = (same / counted, total / 2)
@@ -172,19 +174,17 @@ def map_regularity(data: Table, longest: int = 5) -> "Regularity | None":
 
 def regular_maps(project: Project, max_cells: int = MAX_REGULARITY_CELLS
                  ) -> "tuple[dict[int, Regularity], list[int]]":
-    """The maps worth a look, by id, and those the budget left unmeasured.
+    """The maps worth a look, by id, and those that were not measured.
 
-    As in `map_tile_variety`, a map that would pass the budget is left out
+    Unmeasured is a map without tile data, or one the budget left out. As in `map_tile_variety`, a map that would pass the budget is left out
     and the walk goes on, so a small map is not lost to a large one before it.
     """
     found: dict[int, Regularity] = {}
     unmeasured: list[int] = []
     for map_id, game_map in iter_maps(project):
         data = game_map.get("data")
-        if not isinstance(data, Table):
-            continue
-        size = len(data.data)
-        if size > max_cells:
+        size = len(data.data) if isinstance(data, Table) else 0
+        if not size or size > max_cells:
             unmeasured.append(map_id)
             continue
         max_cells -= size

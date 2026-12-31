@@ -19,6 +19,7 @@ from rpgvxace_mcp.analysis import (  # noqa: E402
     map_regularity,
     regular_maps,
 )
+from rpgvxace_mcp.analysis.regularity import _folds  # noqa: E402
 from rpgvxace_mcp.docs import RESOURCES, server_instructions  # noqa: E402
 from rpgvxace_mcp.map_guide import MAP_GUIDE  # noqa: E402
 from rpgvxace_mcp.render import png  # noqa: E402
@@ -47,6 +48,8 @@ CRATE, CRATE_BESIDE = 50, 51
 STONE = 60
 # A tile holding only a faint shadow, right of a solid one.
 SHADOW = 71
+# Two posts of a pier, joined by a beam six pixels high.
+POST = 32
 
 
 def _leaf(x, y):
@@ -97,6 +100,12 @@ def paint_sheet():
         for y in range(10, 20):
             for x in range(10, 20):
                 put(column * 32 + x, row * 32 + y, colour)
+    for post in (POST, POST + 1):
+        column, row = cell_of(post)
+        for y in range(28):
+            for x in range(32):
+                if y < 6 or 12 <= x < 20:
+                    put(column * 32 + x, row * 32 + y, (110, 70, 40, 255))
     return png.Image(512, 512, data)
 
 
@@ -149,13 +158,15 @@ class TestReadingASheet(unittest.TestCase):
 
 
 class TestFindingCuts(unittest.TestCase):
+    pieces = SheetPieces(SHEET)
+
     def cuts(self, rows):
         height, width = len(rows), len(rows[0])
         return [(c.x, c.y, c.side, c.needs) for c in find_cuts(
             [(x, y, 2, t) for y, row in enumerate(rows)
              for x, t in enumerate(row)],
             lambda x, y: [rows[y][x]] if 0 <= x < width and 0 <= y < height
-            else None, {0: SheetPieces(SHEET)})]
+            else None, {0: self.pieces})]
 
     def framed(self, rows):
         """The rows with an empty cell all round, so no side is the map's."""
@@ -168,6 +179,10 @@ class TestFindingCuts(unittest.TestCase):
         self.assertEqual(
             self.cuts(self.framed([[BUSH_TOP], [BUSH_BOTTOM]])), [])
         self.assertEqual(self.cuts(self.framed([[CRATE, 0, STONE]])), [])
+
+    def test_a_beam_may_end_beside_the_post_that_joins_it(self):
+        self.assertEqual(self.pieces.partner(POST, "right"), POST + 1)
+        self.assertEqual(self.cuts(self.framed([[POST], [POST + 1]])), [])
 
     def test_a_top_without_its_bottom_is_cut_below(self):
         self.assertEqual(self.cuts(self.framed([[BUSH_TOP]])),
@@ -520,16 +535,22 @@ class TestRuledAndMirroredMaps(ToolTest):
         self.assertIsNone(found.mirrored)
         self.assertFalse(found.worth_a_look)
 
-    def test_the_largest_map_is_folded_in_bounded_work(self):
-        big = Table(500, 500, 4)
-        for x in range(0, 500, 2):
-            for y in range(500):
-                big.data[y * 500 + x] = PATH
-        with mock.patch("rpgvxace_mcp.analysis.regularity.zip",
-                        create=True, side_effect=zip) as pairs:
-            self.assertIsNotNone(map_regularity(big).mirrored)
-        # One per pair of rows for the edges, one for each row folded.
-        self.assertLess(pairs.call_count, 499 + 50)
+    def test_a_cell_is_folded_a_bounded_number_of_times(self):
+        self.assertLessEqual(len(_folds(65535)), 25)
+        self.assertIn(65534, _folds(65535))
+        self.assertEqual(list(_folds(1)), [-1, 0, 1])
+        self.assertIsNone(map_regularity(ground(".")).mirrored)
+
+    def test_two_columns_of_posts_are_enough_to_fold(self):
+        posts = [(x, y) for x in (0, 9) for y in range(10)]
+        found = map_regularity(ground(*("." * 10,) * 10, objects=posts))
+        self.assertEqual(found.mirrored, 1.0)
+
+    def test_a_map_without_tiles_is_said_to_be_unmeasured(self):
+        self.ctx.project.load_map(1).set("data", Table(0, 0, 0))
+        self.assertIn("layout_stopped",
+                      self.call("map_objects", op="check", map_id=1))
+        self.assertIn(1, regular_maps(self.ctx.project)[1])
 
     def test_the_check_and_the_scope_name_a_ruled_map(self):
         clean = self.call("map_objects", op="check", map_id=1)

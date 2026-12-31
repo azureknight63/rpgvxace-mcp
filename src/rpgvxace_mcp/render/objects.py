@@ -440,6 +440,10 @@ def find_cuts(cells: Iterable["tuple[int, int, int, int]"],
             if around is None or any(base + n in around for n in needs):
                 continue
             edge = sheet.edge(index, side)
+            if dx and edge.opaque < _THIN:
+                # A beam's or a rope's end: a post that joins the next one in
+                # a long run also stands at the end of a short one.
+                continue
             if any(_drawn_edge_fits(edge, other, side, sheets)
                    for other in around):
                 continue

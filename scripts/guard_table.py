@@ -6375,9 +6375,16 @@ GUARDS = [
     ),
     Guard(
         'folding a large map is bounded', REGULARITY,
-        '''    step = 1 + len(folds) * width * height // (2 * MAX_FOLD_COMPARISONS)''',
-        '''    step = 1''',
-        [REGULAR + 'test_the_largest_map_is_folded_in_bounded_work'],
-        'one 500 x 500 map took over a minute to fold',
+        '''    reach = min(max(width // 8, 1), _MAX_FOLD_REACH)''',
+        '''    reach = max(width // 8, 1)''',
+        [REGULAR + 'test_a_cell_is_folded_a_bounded_number_of_times'],
+        'a 500 x 500 map took five times as long to fold, and a wider one more',
+    ),
+    Guard(
+        'a beam may end beside its post', RENDER_OBJECTS,
+        '''            if dx and edge.opaque < _THIN:''',
+        '''            if False:''',
+        [OBJECTCUTS + 'test_a_beam_may_end_beside_the_post_that_joins_it'],
+        'the end post of every short pier was reported as cut',
     ),
 ]

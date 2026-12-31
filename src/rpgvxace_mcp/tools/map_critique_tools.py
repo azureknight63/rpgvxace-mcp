@@ -147,7 +147,8 @@ def _layout(ctx: Context) -> dict[str, Any]:
         "note": "Rooms, piers and temples belong on this list; woods, "
                 "shores, caves and villages do not.",
         **partial("maps", truncated=len(found) > MAX_LAYOUT_MAPS, stopped=(
-            "%d maps were left out when the cells one call measures ran out"
+            "%d maps were not measured: they hold no tiles, or the cells one "
+            "call measures had run out"
             % len(unmeasured) if unmeasured else None))}
 
 
