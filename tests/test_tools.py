@@ -1292,8 +1292,10 @@ class TestMapCritiqueSummary(ToolTest):
     def test_a_default_call_runs_the_finding_scopes_and_the_summary(self):
         out = self.call("map_critique")
         self.assertEqual(out["checks_run"], ["reachability", "dead_ends",
-                                             "switch_usage", "summary"])
-        for scope in ("summary", "reachability", "dead_ends", "switch_usage"):
+                                             "switch_usage", "cut_objects",
+                                             "summary"])
+        for scope in ("summary", "reachability", "dead_ends", "switch_usage",
+                      "cut_objects"):
             self.assertIn(scope, out)
         for table in ("tile_variety", "stat_outliers", "dead_space"):
             self.assertNotIn(table, out, "%s is opt-in now" % table)

@@ -144,7 +144,7 @@ the server at the folder.
 
 ## Tools
 
-Twenty-seven tools, grouped by what they touch. The ones that write are marked ✏️;
+Twenty-eight tools, grouped by what they touch. The ones that write are marked ✏️;
 each of those takes `dry_run` and backs the file up before changing it.
 
 | Tool | What it does |
@@ -159,6 +159,7 @@ each of those takes `dry_run` and backs the file up before changing it.
 | `map_tiles` ✏️ | Read, write or flood-fill a rectangle of tile ids on any of the three tile layers, or of Ace's fourth layer — raw, or just its region ids (`view=region`) or shadow bits (`view=shadow`), keeping the other part. |
 | `map_paint` ✏️ | Build a VX Ace map without computing tile ids: paint an autotile *kind* (`A2:0`, `A4:8`, or a plain `A5:3`) over a rectangle, a cell list or an outline, and every cell gets the edge/corner shape its neighbours call for while the cells around the edit are re-shaped to join it, as the editor does. `room`, `corridor` and a seeded, repeatable `dungeon` lay out floor, A4/A3 wall faces and wall tops in the VX Ace dungeon style, with the editor's wall shadows; `region` paints region ids. Bounded per call (cells, rooms, re-shaped cells). VX and XP are refused. |
 | `map_stamp` ✏️ | Copy a rectangle of a map (its tile layers, shadows and regions, and the events standing in it) under a name, and paste it back later onto the same map or another, optionally mirrored or rotated. A turned stamp's autotile shapes are re-derived for the new orientation and the cells around the paste are re-shaped to join it; events get new ids and moved positions, never overwrite another event, and the commands that cannot move with them (Set Event Location, transfers to the same map, references to other events by number) are reported as `position_dependent`. A paste past the map edge is clipped and says so. Bounded per stamp (cells, events, bytes, stamps kept); a stamp file is checked field by field before it is used. See [docs/map_stamp.md](docs/map_stamp.md). |
+| `map_objects` ✏️ | Trees, statues, tents and everything else that is several tiles of a B–E sheet. `sheet` draws a tileset sheet with every tile's id and a frame round every object; `place` puts whole objects on a map from any one of their tile ids; `check` finds the pieces on a map that stand without the rest (a tree with no top); `guide` returns the rules for building a map that looks right. VX Ace. See [docs/map_objects.md](docs/map_objects.md). |
 | `map_render` | Draw a VX Ace map as a PNG you can look at: autotiles, the three tile layers, shadows, event graphics from the project and RTP, optional regions and grid, crop and scale, and `overlays` that mark passability, terrain tags, region and event ids. Returned as an image (up to 1,000,000 bytes of PNG) and always written to a file whose path is returned, for clients that show no images. XP draws its tileset tiles and VX is refused unless `unverified_formats` is set; see [docs/engine_parity.md](docs/engine_parity.md). |
 | `event_get` | Events and their command lists, rendered as readable indented script. Lists at most 2000 events per call; `events_truncated` says there are more and `offset` pages to them. |
 | `event_edit` ✏️ | Author events and command lists from a compact DSL (see below). |
@@ -272,7 +273,9 @@ cutscene pattern.
 `validate` is about correctness — is a reference sound. `map_critique` is
 about design quality, and runs several checks (`scopes` picks).
 
-Called with no `scopes` it runs reachability, dead_ends and switch_usage and
+Called with no `scopes` it runs reachability, dead_ends, switch_usage and
+cut_objects (which maps hold a piece of a tree or statue without the rest, read
+from the tileset art; `map_objects op=check` says more about one map) and
 adds a **summary**: every finding worth a look, ranked, without the per-map
 and per-field tables (a default call on a 39-map project is about 7 KB; with
 every table it was 64 KB). Each finding has a `priority` (1 is first), a
@@ -705,6 +708,8 @@ RPGVXACE_TEST_PROJECT="C:/Games/MyAceProject" \
 | `project.py` | Project and engine discovery, RTP resolution, caching, atomic writes. |
 | `backups.py` | Snapshots and the change log under `.rpgvxace-mcp/`. |
 | `docs.py` | The reference documents served as MCP resources. |
+| `map_guide.py` | The map building rules `map_objects op=guide` returns; `skills/map-building/` carries the same text. |
+| `render/` | PNG in and out, the map compositor, and which tiles of a sheet are one object. |
 | `analysis/` | Command walks, reference scanning, the `validate` rules (`lint/`), and the `map_critique` scopes. |
 | `tools/` | The MCP tools. |
 | `server.py` | JSON-RPC 2.0 over stdio, tools and resources. |
