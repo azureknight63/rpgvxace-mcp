@@ -120,6 +120,7 @@ def _cut_objects(ctx: Context) -> dict[str, Any]:
                 "about one map."}
     out.update(partial("maps", truncated=len(found) > MAX_CUT_MAPS,
                        not_read=dict(list(unread.items())[:MAX_CUT_MAPS])))
+    out.update(partial("maps_not_read", truncated=len(unread) > MAX_CUT_MAPS))
     return out
 
 

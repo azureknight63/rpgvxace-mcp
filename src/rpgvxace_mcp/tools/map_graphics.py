@@ -209,13 +209,13 @@ class _ObjectSheets:
             return None
 
 
-def _event_tiles(game_map: RubyObject) -> "dict[tuple[int, int], list[int]]":
+def _event_tiles(game_map: RubyObject) -> "dict[tuple[int, int], set[int]]":
     """Tile ids that events draw, by cell, from every page.
 
     A door or a lid is often half of an object whose other half is an event,
     and which page shows it is a question for play, so any page counts.
     """
-    out: dict[tuple[int, int], list[int]] = {}
+    out: dict[tuple[int, int], set[int]] = {}
     events = game_map.get("events")
     if not isinstance(events, RubyHash):
         return out
@@ -230,8 +230,9 @@ def _event_tiles(game_map: RubyObject) -> "dict[tuple[int, int], list[int]]":
                 else None
             tile_id = graphic.get("tile_id") \
                 if isinstance(graphic, RubyObject) else None
-            if type(tile_id) is int and tile_id > 0:
-                out.setdefault((x, y), []).append(tile_id)
+            if (type(tile_id) is int
+                    and 0 < tile_id < len(OBJECT_SHEETS) * TILES_PER_SHEET):
+                out.setdefault((x, y), set()).add(tile_id)
     return out
 
 
@@ -291,7 +292,7 @@ def _map_cuts(ctx: Context, game_map: RubyObject,
         if not on_map(x, y, width, height):
             return None
         return ([data.data[z * plane + y * width + x] for z in range(layers)]
-                + from_events.get((x, y), []))
+                + list(from_events.get((x, y), ())))
 
     _, tileset = _tileset_of(ctx, game_map, False)
     sheets = _ObjectSheets(ctx, tileset)
@@ -356,16 +357,18 @@ def _cut_warning(ctx: Context, game_map: RubyObject,
             "cut-off objects; map_objects op=check does the whole map"
             % MAX_WARNING_CELLS))
     try:
-        cuts = _map_cuts(ctx, game_map, {
-            (x, y) for xs, ys in grown for y in ys for x in xs}).cuts
+        report = _map_cuts(ctx, game_map, {
+            (x, y) for xs, ys in grown for y in ys for x in xs})
     except (ProjectError, ToolError):
         return {}
-    if not cuts:
+    if not report.cuts:
         return {}
-    return {"cut_objects": _cut_rows(cuts, _WARNING_ROWS)[0],
+    rows, more = _cut_rows(report.cuts, _WARNING_ROWS)
+    return {"cut_objects": rows,
+            **partial("cut_objects", truncated=more, stopped=report.stopped),
             "cut_objects_warning": (
                 "%d sides of placed tiles in or beside this area are cut "
                 "off: each tile is one piece of a larger object and the "
                 "piece it needs on that side is missing. Place whole objects "
                 "with map_objects op=place, and look with map_render."
-                % len(cuts))}
+                % len(report.cuts))}

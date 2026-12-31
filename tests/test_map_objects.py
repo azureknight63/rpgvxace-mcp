@@ -419,6 +419,16 @@ class TestChecking(MapObjectsTest):
             scope = self.call("map_critique", scopes=["cut_objects"])
         self.assertIn("used up", scope["cut_objects"]["maps_not_read"]["map 1"])
 
+    def test_a_warning_that_leaves_something_out_says_so(self):
+        with mock.patch.object(map_graphics, "MAX_CUTS", 1):
+            self.assertIn("cut_objects_stopped", self.cut_one())
+        with mock.patch.object(map_graphics, "_WARNING_ROWS", 0):
+            self.assertTrue(self.cut_one()["cut_objects_truncated"])
+        with mock.patch.multiple(map_critique_tools, MAX_CUT_PROJECT_CELLS=10,
+                                 MAX_CUT_MAPS=0):
+            scope = self.call("map_critique", scopes=["cut_objects"])
+        self.assertTrue(scope["cut_objects"]["maps_not_read_truncated"])
+
     def test_two_copies_far_apart_do_not_check_what_lies_between(self):
         self.call("map_tiles", op="fill", map_id=1, x=6, y=5, width=1,
                   height=1, z=2, tile_id=BUSH_TOP)

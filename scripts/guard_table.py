@@ -6327,7 +6327,7 @@ GUARDS = [
     ),
     Guard(
         'an event can be the other half of an object', MAP_GRAPHICS,
-        '''                + from_events.get((x, y), []))''',
+        '''                + list(from_events.get((x, y), ())))''',
         '''                )''',
         [OBJECTCHECK + 'test_the_other_half_may_be_an_event'],
         'a door whose top is a tile and whose bottom is an event was reported as cut',
