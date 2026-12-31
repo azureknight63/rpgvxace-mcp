@@ -15,7 +15,8 @@ never open). `summary` reads all six and ranks what is worth a look.
 later scope can be added without either tool learning a new shape.
 
 cut_objects (which maps hold half a tree) reads the tilesets' pictures and
-stands beside the summary rather than in it.
+stands beside the summary rather than in it. So does layout (which maps are
+ruled or mirrored), which runs only when named: every room is on its list.
 
 A call naming no scope runs the four whose answers are findings, plus the
 summary. The other three answer with a row per map, per layer or per field
@@ -31,7 +32,7 @@ from typing import Any
 from ..analysis import WalkBudget
 from ..project import ProjectError
 from ..rubytypes import Table
-from .map_graphics import _cut_rows, _map_cuts
+from .map_graphics import _cut_rows, _layout_figures, _map_cuts
 from .registry import (
     ARR,
     Context,
@@ -48,7 +49,7 @@ from .registry import (
 
 
 MAP_CRITIQUE_SCOPES = ("reachability", "dead_ends", "switch_usage", "summary",
-                       "cut_objects", "dead_space", "tile_variety",
+                       "cut_objects", "layout", "dead_space", "tile_variety",
                        "stat_outliers")
 
 
@@ -73,6 +74,10 @@ _CUT_ROWS_PER_MAP = 3
 _CUT_CELLS_PER_ROW = 4
 # How many cells of every layer one call reads, across all maps.
 MAX_CUT_PROJECT_CELLS = 4_000_000
+
+
+# How many maps the layout scope lists, the most regular first.
+MAX_LAYOUT_MAPS = 40
 
 
 def _cut_objects(ctx: Context) -> dict[str, Any]:
@@ -122,6 +127,28 @@ def _cut_objects(ctx: Context) -> dict[str, Any]:
                        not_read=dict(list(unread.items())[:MAX_CUT_MAPS])))
     out.update(partial("maps_not_read", truncated=len(unread) > MAX_CUT_MAPS))
     return out
+
+
+def _layout(ctx: Context) -> dict[str, Any]:
+    """Which maps are ruled or mirrored, the most regular first."""
+    from ..analysis import regular_maps
+
+    if ctx.project.engine != "vx_ace":
+        return {"maps": [], **partial("layout", stopped=(
+            "read by VX Ace's tile ids only; this is a %s project"
+            % ctx.project.profile.label))}
+    found, unmeasured = regular_maps(ctx.project)
+    ranked = sorted(found, key=lambda m: (
+        -found[m].straight_share - (found[m].mirrored or 0), m))
+    return {
+        "maps_ruled_or_mirrored": len(found),
+        "maps": [{"map_id": m, **_layout_figures(found[m])}
+                 for m in ranked[:MAX_LAYOUT_MAPS]],
+        "note": "Rooms, piers and temples belong on this list; woods, "
+                "shores, caves and villages do not.",
+        **partial("maps", truncated=len(found) > MAX_LAYOUT_MAPS, stopped=(
+            "%d maps were left out when the cells one call measures ran out"
+            % len(unmeasured) if unmeasured else None))}
 
 
 def _annotate_blank(reach: dict[str, Any], shapes: dict[str, Any]) -> None:
@@ -236,7 +263,10 @@ def _summary(results: dict[str, Any]) -> dict[str, Any]:
     "where-found locations and a confidence that drops when a script "
     "uses a non-literal index; self switches are excluded. cut_objects (VX "
     "Ace): maps holding pieces of multi-tile objects without the rest -- a "
-    "tree with no top -- read from the tileset art, worst map first."
+    "tree with no top -- read from the tileset art, worst map first. layout "
+    "(VX Ace, only when named): maps whose ground edges mostly run dead "
+    "straight or whose left side mirrors their right, for finding "
+    "landscapes that look ruled; rooms are on the list by right."
     % MAX_SUMMARY_FINDINGS,
     schema({
         "scopes": prop(ARR, "Which checks to run (default "
@@ -285,6 +315,8 @@ def map_critique(ctx: Context, args: dict[str, Any]) -> dict[str, Any]:
         results["stat_outliers"] = stat_outlier_report(ctx.project)
     if "cut_objects" in needed:
         results["cut_objects"] = _cut_objects(ctx)
+    if "layout" in needed:
+        results["layout"] = _layout(ctx)
     if "switch_usage" in needed:
         results["switch_usage"] = map_switch_usage(ctx.project, budget)
     reply: dict[str, Any] = {"checks_run": scopes}

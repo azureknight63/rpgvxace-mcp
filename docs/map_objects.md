@@ -15,7 +15,7 @@ Tests: `tests/test_map_objects.py`.
 | `guide` | | the rules for building a map, also a resource and `skills/map-building` |
 | `sheet` | `map_id` or `tileset_id`, `sheet` | a picture of a sheet with ids and framed objects, and the objects as rows of ids |
 | `place` | `map_id`, `tile_id`, `at`, `columns`, `rows`, `z`, `overwrite`, `dry_run` | whole copies of the object any one tile belongs to |
-| `check` | `map_id` | the tiles whose object is cut off, the side, and the pieces that would carry it on |
+| `check` | `map_id` | the tiles whose object is cut off, the side, and the pieces that would carry it on; and `layout`, how ruled and how mirrored the map is |
 
 `map_critique` has the check for every map (`cut_objects`), and a `map_tiles`,
 `map_stamp` or `map_objects` write that leaves a cut in or beside the area it
@@ -37,6 +37,22 @@ overlap are merged.
   repeating pattern and may stop anywhere.
 - The edge of the map cuts nothing. Tile graphics of events, on any page,
   count as part of the map.
+
+## Ruled and mirrored maps
+
+`analysis/regularity.py` gives a map two figures, returned as `layout` by
+`check` and, for every map past a threshold, by the opt-in `map_critique`
+scope `layout`.
+
+- `straight_edges_share`: of all borders between one ground and another, the
+  part in stretches of six cells or more without a step. Worth a look from 0.3.
+- `mirrored_share`: the map is folded on every line near its middle; the best
+  share of cells that find the same ground opposite, and an object against an
+  object. Bare cells of the commonest ground are left out. Worth a look
+  from 0.7, and null when too little stands on the map.
+
+Rooms, piers and temples pass both thresholds by right. The figures say
+nothing about clutter or how evenly it is spread; the guide does.
 
 ## What it does not see
 

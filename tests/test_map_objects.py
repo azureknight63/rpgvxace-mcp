@@ -12,6 +12,13 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 from tool_case import ToolTest  # noqa: E402
 
+from rpgvxace_mcp.analysis import (  # noqa: E402
+    LONG_EDGE,
+    MIRRORED_SHARE,
+    STRAIGHT_SHARE,
+    map_regularity,
+    regular_maps,
+)
 from rpgvxace_mcp.docs import RESOURCES, server_instructions  # noqa: E402
 from rpgvxace_mcp.map_guide import MAP_GUIDE  # noqa: E402
 from rpgvxace_mcp.render import png  # noqa: E402
@@ -21,6 +28,7 @@ from rpgvxace_mcp.render.objects import (  # noqa: E402
     find_cuts,
     index_at,
 )
+from rpgvxace_mcp.rubytypes import Table  # noqa: E402
 from rpgvxace_mcp.tools import (  # noqa: E402
     map_critique_tools,
     map_graphics,
@@ -450,6 +458,101 @@ class TestChecking(MapObjectsTest):
         found = self.call("map_critique", scopes=["cut_objects"])["cut_objects"]
         self.assertEqual([m["map_id"] for m in found["maps"]], [1])
         self.assertEqual(found["maps"][0]["cut_tiles"], 1)
+
+
+GRASS, PATH = 2048 + 16 * 48, 2048 + 17 * 48
+
+
+def ground(*rows, objects=()):
+    """A map drawn as text: `.` is grass and `#` is path."""
+    table = Table(len(rows[0]), len(rows), 4)
+    for y, row in enumerate(rows):
+        for x, mark in enumerate(row):
+            # The shape differs from cell to cell, as it does on a real map.
+            table.set(x, y, 0, (PATH if mark == "#" else GRASS) + (x + y) % 5)
+    for x, y in objects:
+        table.set(x, y, 2, STONE)
+    return table
+
+
+class TestRuledAndMirroredMaps(ToolTest):
+    RULED = ("............", "............", "############", "............")
+    WINDING = ("........###.", "..###..##...", ".##.####....", "##....#.....")
+
+    def test_a_band_across_the_map_is_all_straight_edges(self):
+        found = map_regularity(ground(*self.RULED))
+        self.assertEqual(found.straight_share, 1.0)
+        self.assertEqual([tuple(e) for e in found.longest],
+                         [(0, 1, "right", 12), (0, 2, "right", 12)])
+        self.assertTrue(found.worth_a_look)
+
+    def test_a_winding_path_has_no_straight_edge(self):
+        found = map_regularity(ground(*self.WINDING))
+        self.assertEqual(found.straight_share, 0.0)
+        self.assertLess(found.mirrored, MIRRORED_SHARE)
+        self.assertFalse(found.worth_a_look)
+
+    def test_an_edge_one_cell_short_is_not_ruled(self):
+        row = "#" * (LONG_EDGE - 1)
+        found = map_regularity(ground(row + ".", "." * LONG_EDGE))
+        self.assertEqual(found.longest, ())
+        found = map_regularity(ground(row + "#", "." * LONG_EDGE))
+        self.assertGreaterEqual(found.straight_share, STRAIGHT_SHARE)
+
+    def test_a_left_side_turned_over_is_mirrored(self):
+        half = ("#..#.", ".##..", "..#.#", "#.#..")
+        found = map_regularity(ground(*(r + r[::-1] for r in half)))
+        self.assertEqual(found.mirrored, 1.0)
+        self.assertEqual(found.mirror_x, 4.5)
+
+    def test_objects_count_in_the_fold(self):
+        field = ("..........",) * 4
+        left = [(0, 0), (1, 2), (2, 1), (3, 3), (2, 3)]
+        both = left + [(9 - x, y) for x, y in left]
+        self.assertEqual(
+            map_regularity(ground(*field, objects=both)).mirrored, 1.0)
+        self.assertLess(
+            map_regularity(ground(*field, objects=left)).mirrored,
+            MIRRORED_SHARE)
+
+    def test_an_empty_field_is_not_called_symmetrical(self):
+        found = map_regularity(ground(*("..........",) * 6))
+        self.assertIsNone(found.mirrored)
+        self.assertFalse(found.worth_a_look)
+
+    def test_the_largest_map_is_folded_in_bounded_work(self):
+        big = Table(500, 500, 4)
+        for x in range(0, 500, 2):
+            for y in range(500):
+                big.data[y * 500 + x] = PATH
+        with mock.patch("rpgvxace_mcp.analysis.regularity.zip",
+                        create=True, side_effect=zip) as pairs:
+            self.assertIsNotNone(map_regularity(big).mirrored)
+        # One per pair of rows for the edges, one for each row folded.
+        self.assertLess(pairs.call_count, 499 + 50)
+
+    def test_the_check_and_the_scope_name_a_ruled_map(self):
+        clean = self.call("map_objects", op="check", map_id=1)
+        self.assertIn("straight_edges_share", clean["layout"])
+        table = self.ctx.project.load_map(1).get("data")
+        for z in range(3):
+            self.call("map_tiles", op="fill", map_id=1, x=0, y=0, z=z,
+                      width=table.xsize, height=table.ysize, tile_id=0)
+        self.call("map_tiles", op="fill", map_id=1, x=0, y=0, z=0,
+                  width=table.xsize, height=2, tile_id=GRASS)
+        reply = self.call("map_objects", op="check", map_id=1)
+        self.assertEqual(reply["layout"]["straight_edges_share"], 1.0)
+        self.assertIn("ruled or mirrored", reply["layout_note"])
+        scope = self.call("map_critique", scopes=["layout"])["layout"]
+        self.assertIn(1, [entry["map_id"] for entry in scope["maps"]])
+
+    def test_the_walk_of_the_project_is_bounded(self):
+        found, unmeasured = regular_maps(self.ctx.project, max_cells=0)
+        self.assertEqual(found, {})
+        self.assertIn(1, unmeasured)
+
+    def test_a_default_critique_does_not_list_every_room(self):
+        self.assertNotIn("layout", self.call("map_critique"))
 
 
 class TestTheGuide(ToolTest):

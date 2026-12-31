@@ -15,7 +15,7 @@ import tempfile
 from collections import OrderedDict
 from itertools import islice
 from pathlib import Path
-from typing import Any, Iterator, NamedTuple
+from typing import TYPE_CHECKING, Any, Iterator, NamedTuple
 
 from ..project import ProjectError, _contained
 from ..render import png
@@ -28,6 +28,9 @@ from ..render.objects import (
 from ..rubytypes import RubyHash, RubyObject, Table, as_list
 from ..schema import TILE_LAYER_COUNT, on_map
 from .registry import Context, ToolError, decoded, partial
+
+if TYPE_CHECKING:
+    from ..analysis.regularity import Regularity
 
 
 # The largest PNG a reply also carries inline, as an MCP image block. The
@@ -333,6 +336,18 @@ def _cut_rows(cuts: "list[Cut]", limit: int = MAX_CUT_ROWS,
             "cells": [[c.x, c.y, c.z] for c in found[:cells]],
             **partial("cells", truncated=len(found) > cells)})
     return rows, len(grouped) > limit
+
+
+def _layout_figures(found: "Regularity") -> dict[str, Any]:
+    """How ruled and how mirrored a map is, as a reply says it."""
+    figures: dict[str, Any] = {
+        "straight_edges_share": round(found.straight_share, 2),
+        "longest_straight_edges": [edge._asdict() for edge in found.longest],
+        "mirrored_share": (None if found.mirrored is None
+                           else round(found.mirrored, 2))}
+    if found.mirror_x is not None:
+        figures["mirrored_about_x"] = found.mirror_x
+    return figures
 
 
 def _cut_warning(ctx: Context, game_map: RubyObject,
