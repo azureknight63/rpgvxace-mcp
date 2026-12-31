@@ -57,43 +57,73 @@ look first, place whole objects, and look again.
 * Leave every path at least as wide as the party needs, and check it with the
   `passability` overlay of `map_render`.
 
-## 4. Make it uneven
+## 4. Build natural places messy
 
-Real ground is irregular, cluttered and lopsided. A map planned as rectangles
-round a middle axis looks assembled however good its tiles are, so plan the
-unevenness first instead of adding a few stones at the end.
+This is the default, not an extra. Woods, meadows, paths, shores, caves and
+villages are irregular, cluttered and lopsided unless the person asks for
+something else. A map planned as rectangles round a middle axis looks
+assembled however good its tiles are, and stones added at the end do not
+save it. Built things (rooms, ships, piers, temples, streets) may stay
+straight; the ground around them may not.
 
-* No axis. Put the main feature off the centre, let the way in and the way
-  out sit on different columns, and make the two sides differ in size, in
-  what stands there and in how full they are. Never write one half and
-  mirror it, and never pair things left and right of a path.
-* No ruled edges. The border of a path, wood, shore or cliff steps by a cell
-  or two every one to four cells, with steps of unequal length, and turns
-  back on itself now and then. Six straight cells in a row is already long.
-* Paths wander, narrow and widen, and wear out: let one break off into bare
-  patches and pick up again. Leave stray patches of one to six cells of the
-  other ground beside it and out in the grass.
-* Water bulges, pinches and has an odd islet or an overgrown corner. A cliff
-  climbs in short flights of different lengths. Cave rooms are lumps, not
-  boxes with a corridor between their middles.
-* Clutter, and plenty of it: in a wood about half of all cells hold
-  something, in a meadow one in six. Use ten or more kinds of small things
-  (stumps, logs, stones, tufts, flowers, mushrooms), few of each in sight.
-* Uneven density: thick in the corners and against edges, thinning towards
-  the way, with a bare spot or two. Gaps between neighbours all differ. The
-  same thing three times at the same distance is a row.
-* Clutter has a reason: stumps and logs near trees, stones under cliffs and
-  in the shallows, lilies in still corners, tools and barrels by the door
-  that uses them.
-* Houses differ in size and stand on different rows, at different distances
-  from the way, with yards that are full on one side and empty on the other.
-* Built places are straight by right. Break them with use instead: a chair
-  pulled out, a rug off the middle, a crate left in the way, a missing plank.
+Work in this order:
 
-Drawing by script tempts to rectangles and loops. Write terrain out row by
-row, or walk its edge with random steps, then look at the picture and change
-by hand whatever still lines up. A pure random scatter is even all over,
-which is the other way to look artificial.
+1. **Place the anchors off centre.** Pick the entrance, the exit and the one
+   or two things the map is about. Put none on the middle column or row, no
+   two in line, and make the two sides of the map differ in size and in how
+   full they are.
+2. **Draw the ground as text**, one line per map row and one character per
+   terrain, and paint it with `map_paint op=paint rows=[...] mark="#"`, once
+   per terrain. Do not use `fill`, `room`, `corridor` or loops over
+   rectangles for natural ground, except for the base layer under it all.
+   A path across a meadow (`#`) with a pond (`~`):
+
+       .....,..........##......
+       ...............###...,..
+       ....##........##........
+       ..######....###.........
+       .##...###..####..,......
+       .#......#####...........
+       ##...,....#.........~~..
+       #..............~~.~~~~~.
+       ...........##.~~~~~~~~..
+       .,....#.....##.~~~~~....
+       ....,.......###...~~....
+       .............##......,..
+
+   How it is made: go row by row and move each edge by -1, 0, +1 or +2 cells,
+   the left and right edge separately, holding a position for one to four
+   rows and never for six. Let the path be one cell wide here and four there.
+   Break it off once and pick it up again. Leave stray patches of one to six
+   cells beside it.
+3. **Raise and lower it.** Cliffs climb in short flights of different
+   lengths. Water bulges, pinches and has an odd islet or an overgrown
+   corner. Cave rooms are lumps, not boxes with a corridor between middles.
+4. **Set the big objects in clumps.** Three to seven trees of at least two
+   kinds, touching or overlapping, then a gap; the next clump has another
+   number and another shape. Thick in the corners and along edges, thinning
+   towards the way. Never one half and its mirror image, never a pair left
+   and right of a path, never one per cell of a grid.
+5. **Add the clutter**, more than feels needed: in a wood about half of all
+   cells hold something, in a meadow one in six. Ten or more kinds of small
+   things (stumps, logs, stones, tufts, flowers, mushrooms), few of each in
+   sight, each with a reason: stumps and logs near trees, stones under cliffs
+   and in the shallows, lilies in still corners, tools by the door that uses
+   them. Put a few on the path's edge and one or two on the path.
+6. **Leave some of it bare.** One or two spots with nothing, of no regular
+   shape, where the eye and the player can rest.
+7. **Look for what lines up** and break it: three of a kind at one distance,
+   an edge of six straight cells, two sides that match. `op=check` gives the
+   figures (section 6), and `map_render` shows the rest.
+
+Houses in a village differ in size, stand on different rows and at different
+distances from the way, with yards full on one side and empty on the other.
+Built places are worn by use: a chair pulled out, a rug off the middle, a
+crate left in the way, a missing plank.
+
+A pure random scatter is even all over, which is the other way to look
+artificial. If a script places things, let it choose clumps first and then
+places within them, with a fixed seed, and change by hand what looks odd.
 
 ## 5. Avoid the look of a grid
 

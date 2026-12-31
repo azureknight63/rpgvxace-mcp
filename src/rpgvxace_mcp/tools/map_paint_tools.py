@@ -113,7 +113,8 @@ _GENERATED = _COMMON | {"floor", "wall", "wall_height", "shadows"}
 # What each op reads.
 PAINT_OP_ARGS = {
     "fill": _COMMON | {"kind", "x", "y", "width", "height", "z", "shadows"},
-    "paint": _COMMON | {"kind", "cells", "z", "shadows"},
+    "paint": _COMMON | {"kind", "cells", "rows", "mark", "x", "y", "z",
+                        "shadows"},
     "border": _COMMON | {"kind", "x", "y", "width", "height", "z",
                          "shadows"},
     "region": _COMMON | {"region", "x", "y", "width", "height", "cells"},
@@ -340,6 +341,36 @@ def _cells(args: dict[str, Any], width: int,
     return out
 
 
+def _drawn(args: dict[str, Any], width: int,
+           height: int) -> list[tuple[int, int]]:
+    """The cells a drawing marks: lines of text laid on the map at x, y.
+
+    Every other character is left alone, so one drawing can hold a path, a
+    pond and a wood and be painted once for each of their marks.
+    """
+    rows = opt_list(args, "rows")
+    mark = "#" if args.get("mark") is None else need_str(args, "mark")
+    if len(mark) != 1:
+        raise ToolError("mark is one character of the drawing, not %d"
+                        % len(mark))
+    if not rows or not all(isinstance(row, str) for row in rows):
+        raise ToolError("rows needs at least one line of text, each a string")
+    left = opt_int_default(args, "x", 0, minimum=0, maximum=width - 1)
+    top = opt_int_default(args, "y", 0, minimum=0, maximum=height - 1)
+    wide = max(map(len, rows))
+    if left + wide > width or top + len(rows) > height:
+        raise ToolError("a drawing of %dx%d at (%d, %d) does not fit inside "
+                        "this %dx%d map" % (wide, len(rows), left, top, width,
+                                            height))
+    _check_budget(wide * len(rows), "paint")
+    out = [(left + x, top + y) for y, row in enumerate(rows)
+           for x, char in enumerate(row) if char == mark]
+    if not out:
+        raise ToolError("no %r in the drawing, so there is nothing to paint"
+                        % mark)
+    return out
+
+
 def _require_sheets(ctx: Context, game_map: RubyObject,
                     kinds: "list[_Kind]") -> None:
     """Refuse a kind on a sheet this map's tileset names no file for.
@@ -401,7 +432,8 @@ def _refuse_engine(ctx: Context) -> None:
     "and each cell gets the shape (edge, corner, inner corner) its "
     "neighbours call for, and the cells around the edit are re-shaped to "
     "join it, as the editor does. %s "
-    "fill paints a rectangle, paint a list of [x, y] cells (at most %d), "
+    "fill paints a rectangle, paint a drawing (rows of text) or a list of "
+    "[x, y] cells (at most %d), "
     "border a rectangle's outline, region a region id (0-%d) over a "
     "rectangle or cells, keeping the shadow under it. Generators, all on "
     "layer 0 in the style of a VX Ace dungeon (floor, a wall face above "
@@ -412,7 +444,9 @@ def _refuse_engine(ctx: Context) -> None:
     "The wall is an A4 top and face pair or an A3 roof and wall pair, named "
     "by either half; walls are 1 to %d tall, corridors 1 to %d wide. The "
     "editor's shadow is set to the right of every wall (shadows=false "
-    "leaves layer 3 alone). Rectangles and dungeon areas cover at most %d "
+    "leaves layer 3 alone). Natural ground is uneven: draw paths, shores, "
+    "woods and caves with paint and rows, not with fill, room or corridor, "
+    "which make straight edges (map_objects op=guide, section 4). Rectangles and dungeon areas cover at most %d "
     "cells, and one call re-shapes at most %d (what it painted, the cells "
     "around it, and the wall runs beside those). Every kind must be on a "
     "sheet the map's tileset names. VX and XP projects are refused: their "
@@ -437,6 +471,12 @@ def _refuse_engine(ctx: Context) -> None:
                       % MAX_PAINT_CELLS,
                       items={"type": ARR, "items": {"type": INT}},
                       maxItems=MAX_PAINT_CELLS),
+        "rows": prop(ARR, "For paint: a drawing, one string per map row laid "
+                          "at x, y (default 0, 0); the cells holding mark are "
+                          "painted and all others left alone.",
+                     items={"type": STR}),
+        "mark": prop(STR, "For paint with rows: the character to paint "
+                          "(default #)."),
         "z": prop(INT, "For fill, paint and border: layer 0 (the ground, "
                        "default) or 1 (A tiles drawn over it).",
                   minimum=0, maximum=1),
@@ -523,7 +563,17 @@ def _plan_paint(ctx: Context, args: dict[str, Any], game_map: RubyObject,
     kind = _parse_kind(need_str(args, "kind"), "kind")
     z = opt_int_default(args, "z", 0, minimum=0, maximum=1)
     shadows = _shadows(args, z)
-    if op == "paint":
+    drawing = {"rows", "mark", "x", "y"}.intersection(
+        name for name in args if args[name] is not None)
+    if op == "paint" and "rows" in drawing:
+        if args.get("cells") is not None:
+            raise ToolError("paint takes cells or rows, not both")
+        cells = _drawn(args, data.xsize, data.ysize)
+        where = "%d drawn cell(s)" % len(cells)
+    elif op == "paint":
+        if drawing:
+            raise ToolError("%s place a drawing; give its lines as rows"
+                            % ", ".join(sorted(drawing)))
         cells = _cells(args, data.xsize, data.ysize)
         where = "%d listed cell(s)" % len(set(cells))
     else:

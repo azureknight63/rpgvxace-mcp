@@ -6382,8 +6382,8 @@ GUARDS = [
     ),
     Guard(
         'a beam may end beside its post', RENDER_OBJECTS,
-        '''            if dx and edge.opaque < _THIN:''',
-        '''            if False:''',
+        '''                    edge, sheet.edge(partner, FACING[side])) < _THIN):''',
+        '''                    edge, sheet.edge(partner, FACING[side])) < 0):''',
         [OBJECTCUTS + 'test_a_beam_may_end_beside_the_post_that_joins_it'],
         'the end post of every short pier was reported as cut',
     ),

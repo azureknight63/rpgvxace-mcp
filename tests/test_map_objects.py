@@ -50,6 +50,8 @@ STONE = 60
 SHADOW = 71
 # Two posts of a pier, joined by a beam six pixels high.
 POST = 32
+# The same, with a beam that is ten pixels high on the left side only.
+TALL_POST = 34
 
 
 def _leaf(x, y):
@@ -100,11 +102,12 @@ def paint_sheet():
         for y in range(10, 20):
             for x in range(10, 20):
                 put(column * 32 + x, row * 32 + y, colour)
-    for post in (POST, POST + 1):
+    for post, beam in ((POST, 6), (POST + 1, 6), (TALL_POST, 10),
+                       (TALL_POST + 1, 6)):
         column, row = cell_of(post)
         for y in range(28):
             for x in range(32):
-                if y < 6 or 12 <= x < 20:
+                if y < beam or 12 <= x < 20:
                     put(column * 32 + x, row * 32 + y, (110, 70, 40, 255))
     return png.Image(512, 512, data)
 
@@ -183,6 +186,13 @@ class TestFindingCuts(unittest.TestCase):
     def test_a_beam_may_end_beside_the_post_that_joins_it(self):
         self.assertEqual(self.pieces.partner(POST, "right"), POST + 1)
         self.assertEqual(self.cuts(self.framed([[POST], [POST + 1]])), [])
+
+    def test_only_the_pixels_that_meet_count_as_contact(self):
+        # The left post's side is ten pixels tall, and six of them touch.
+        self.assertEqual(self.pieces.partner(TALL_POST, "right"),
+                         TALL_POST + 1)
+        self.assertGreater(self.pieces.edge(TALL_POST, "right").opaque, 8)
+        self.assertEqual(self.cuts(self.framed([[TALL_POST]])), [])
 
     def test_a_top_without_its_bottom_is_cut_below(self):
         self.assertEqual(self.cuts(self.framed([[BUSH_TOP]])),
@@ -588,6 +598,15 @@ class TestTheGuide(ToolTest):
         resource = next(r for r in RESOURCES
                         if r["uri"] == "rpgvxace://guide/map-building")
         self.assertEqual(resource["builder"](self.ctx.project), MAP_GUIDE)
+
+    def test_the_drawing_in_the_guide_keeps_the_guides_own_rules(self):
+        lines = [line.strip() for line in MAP_GUIDE.splitlines()
+                 if line.startswith("       ")
+                 and set(line.strip()) <= set(".,#~")]
+        self.assertEqual({len(line) for line in lines}, {24})
+        found = map_regularity(ground(*lines))
+        self.assertLess(found.straight_share, STRAIGHT_SHARE)
+        self.assertLess(found.mirrored, 0.6)
 
     def test_the_server_points_at_the_guide(self):
         self.assertIn("map_objects op=guide",

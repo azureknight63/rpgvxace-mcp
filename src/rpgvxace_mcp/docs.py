@@ -92,8 +92,11 @@ def server_instructions(project: Project) -> str:
         "Before building or decorating a map, read map_objects op=guide. A "
         "tree or statue is several tiles, and an id does not say so: look at "
         "the sheet with map_objects op=sheet, place whole objects with "
-        "op=place rather than writing their ids by hand or at random, and "
-        "finish with op=check and a map_render you have looked at.",
+        "op=place rather than writing their ids by hand or at random. Build "
+        "woods, paths, shores, caves and villages messy, irregular and "
+        "asymmetrical unless asked for something else, by the steps in the "
+        "guide: straight edges and mirrored halves are for built things. "
+        "Finish with op=check and a map_render you have looked at.",
         "",
         "To see a change working, live runs a scratch copy of the game (never "
         "the project itself) under your control: start it, pause and step "
@@ -573,7 +576,7 @@ Tiles: `map_tiles` reads and writes rectangles of tile ids per layer.%(tiles)s%(
 Objects: a tree, statue or tent is several tiles. `map_objects` shows a
 tileset sheet with its ids and objects, places an object whole, and checks a
 map for pieces standing without the rest; its op=guide has the rules for
-building a map that looks right.
+building a map that looks right, natural places messy by default.
 
 Seeing: `map_render` draws a map to a PNG file and returns its path. VX Ace
 is drawn in full; XP and VX only as far as their formats are established,
